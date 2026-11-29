@@ -8,6 +8,7 @@ Fly a fighter kite with one finger. Cross a rival's string and saw through it wi
   <a href="https://youtu.be/qcgpzQv69aQ"><img src="https://i.ytimg.com/vi/qcgpzQv69aQ/maxresdefault.jpg" width="640" alt="Watch the 58-second demo of Adu Layangan on YouTube"></a>
 </p>
 <p align="center"><b><a href="https://youtu.be/qcgpzQv69aQ">▶ Watch the 58-second demo on YouTube</a></b></p>
+<p align="center"><b><a href="https://www.reddit.com/r/AduLayangan">Play it on r/AduLayangan</a></b> · <a href="https://developers.reddit.com/apps/adu-layangan">App listing on Reddit</a></p>
 
 <p align="center">
   <img src="docs/screenshots/01-feed.jpg" height="500" alt="The post in the feed: the day's sky plays by itself over the kampung roofs at dusk, with Pak RT, Mbak Sri, Si Kribo, ani_gelasan and Raja Langit joko_benang flying the pink star kite the kampung voted for, and below it Day 9, Raja Langit joko_benang, 5 flyers today, Kampung Hilir leads today, and a red Play button">
