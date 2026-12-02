@@ -13,7 +13,7 @@ import { lookOf } from './arena/design.ts';
 import { loadMood } from './arena/mood.ts';
 import { Wordmark } from './bits.tsx';
 import type { FightView } from './lib/fight.ts';
-import { windLabel } from './lib/labels.ts';
+import { skyBrief, windLabel } from './lib/labels.ts';
 import { mount } from './lib/mount.tsx';
 import { quickProfile } from './lib/profile.ts';
 
@@ -46,6 +46,7 @@ export function Splash() {
 
   const king = fight?.king;
   const fliers = fight?.fliers ?? 0;
+  const brief = skyBrief(sky);
 
   return (
     <main className="splash">
@@ -57,7 +58,7 @@ export function Splash() {
         </div>
         <div className="splash__foot">
           <p className="splash__meta">
-            Day {day} · {dayLabel(day)}
+            Day {day} · {dayLabel(day)} · {brief.title}
             {king
               ? ` · Raja Langit ${king.name}`
               : ` · ${windLabel(sky.windX)}`}

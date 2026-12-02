@@ -26,16 +26,20 @@ import { entryText } from '../shared/contest.ts';
 import type { ContestView } from '../shared/contest.ts';
 import {
   claimEntry,
-  contestThread,
   dropEntry,
+  ensureContestThread,
   hasEntered,
   rankedEntries,
   saveEntry,
-  setContestThread,
   settleContest,
 } from './core/contest.ts';
 import type { Scores } from './core/contest.ts';
-import { skyForFight, standingsFor } from './core/fight.ts';
+import { loadCollection } from './core/collection.ts';
+import {
+  skyForFight,
+  standingsFor,
+  weeklyStandingsFor,
+} from './core/fight.ts';
 import {
   buyItem,
   lastFlight,
@@ -158,11 +162,55 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
+  /** Creates the day's share-thread anchor comment at most once, even under concurrent taps. */
+  const ensureShareThread = async (
+    day: number,
+    postId: string,
+    commentFn: NonNullable<AppDeps['comment']>
+  ): Promise<string | null> => {
+    const legacy = await deps.store.get(`thread:${day}`);
+    if (legacy) return legacy;
+    const claimed = await deps.store.hSetNX(
+      'share-threads',
+      String(day),
+      'pending'
+    );
+    if (claimed === 0) {
+      const id = await deps.store.hGet('share-threads', String(day));
+      return id && id !== 'pending' ? id : null;
+    }
+    try {
+      const anchor = await commentFn({
+        id: postId,
+        as: 'APP',
+        sticky: true,
+        text: 'Reply here with your flight. The card shows your score, who you cut, whether Raja Langit is still up, and which kampung your points went to.',
+      });
+      await deps.store.hSet('share-threads', { [String(day)]: anchor.id });
+      await deps.store.set(`thread:${day}`, anchor.id);
+      await deps.store.expire(`thread:${day}`, KEEP_SECONDS);
+      return anchor.id;
+    } catch (error) {
+      await deps.store.hDel('share-threads', [String(day)]);
+      throw error;
+    }
+  };
+
   app.get('/api/board', async (c) => {
     const day = today(c.req.raw);
     return c.json({
       day,
       standings: await standingsFor(deps.store, day, 8),
+      weekly: await weeklyStandingsFor(deps.store, day, 8),
+    });
+  });
+
+  app.get('/api/collection', async (c) => {
+    const player = await deps.player(c.req.raw);
+    if (!player) return c.json({ guest: true, items: [] });
+    return c.json({
+      guest: false,
+      items: await loadCollection(deps.store, player.id),
     });
   });
 
@@ -191,7 +239,7 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'That round could not be read.' }, 400);
     const player = await deps.player(c.req.raw);
     if (!player) {
-      const fight = await skyForFight(deps.store, day);
+      const fight = await skyForFight(deps.store, day, { freeze: false });
       const { match } = playTaps(fight.sky, taps);
       const cut = playerCuts(match);
       return c.json({
@@ -207,6 +255,8 @@ export function createApp(deps: AppDeps): Hono {
         kingCut: cut.kingCut,
         names: cut.names,
         standings: await standingsFor(deps.store, day),
+        weeklyStandings: await weeklyStandingsFor(deps.store, day),
+        captured: [],
         kampung: null,
         kampungs: await kampungBoard(deps.store, day),
       });
@@ -261,17 +311,19 @@ export function createApp(deps: AppDeps): Hono {
           503
         );
       }
-      const threadKey = `thread:${last.day}`;
-      let parent = await deps.store.get(threadKey);
+      const parent = await ensureShareThread(last.day, postId, comment);
       if (!parent) {
-        const anchor = await comment({
-          id: postId,
-          as: 'APP',
-          sticky: true,
-          text: 'Reply here with your flight. The card shows your score, who you cut, whether Raja Langit is still up, and which kampung your points went to.',
-        });
-        parent = anchor.id;
-        await deps.store.set(threadKey, parent);
+        await deps.store.hDel(shared, ['posted']);
+        return c.json(
+          {
+            text,
+            posted: false,
+            canPost: true,
+            as,
+            error: 'Today’s thread is opening. Try again in a moment.',
+          },
+          503
+        );
       }
       await comment({ id: parent, as: 'USER', text });
     } catch (error) {
@@ -400,15 +452,19 @@ export function createApp(deps: AppDeps): Hono {
         );
       }
       const { profile } = await loadProfile(deps.store, player);
-      let parent = await contestThread(deps.store, day);
-      if (!parent) {
-        const anchor = await comment({
+      const parent = await ensureContestThread(deps.store, day, () =>
+        comment({
           id: postId,
           as: 'APP',
           text: `Kite contest, Day ${day}. Kites are entered from the game and appear as replies here. The kite with the most upvotes when the day ends is the kite Raja Langit flies on Day ${day + 1}.`,
-        });
-        parent = anchor.id;
-        await setContestThread(deps.store, day, parent);
+        })
+      );
+      if (!parent) {
+        await dropEntry(deps.store, day, player.id);
+        return c.json(
+          { error: 'Today’s kite contest is opening. Try again in a moment.' },
+          503
+        );
       }
       const posted = await comment({
         id: parent,

@@ -97,6 +97,14 @@ export function createMemoryStore(): Store & {
     async zScore(key, member) {
       return zsets.get(key)?.get(member);
     },
+    async zRank(key, member) {
+      const z = zsets.get(key);
+      if (!z || !z.has(member)) return undefined;
+      const all: ZMember[] = [...z].map(([m, score]) => ({ member: m, score }));
+      all.sort((a, b) => a.score - b.score || (a.member < b.member ? -1 : 1));
+      const idx = all.findIndex((m) => m.member === member);
+      return idx < 0 ? undefined : idx;
+    },
     async zRange(key, start, stop, options) {
       const all: ZMember[] = [...(zsets.get(key) ?? [])].map(
         ([member, score]) => ({ member, score })

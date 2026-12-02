@@ -23,6 +23,8 @@ export type Store = {
   zIncrBy(key: string, member: string, value: number): Promise<number>;
   zCard(key: string): Promise<number>;
   zScore(key: string, member: string): Promise<number | undefined>;
+  /** 0-based ascending rank of a member, or undefined when absent. */
+  zRank(key: string, member: string): Promise<number | undefined>;
   /** Members by rank, lowest score first, or highest first with `reverse`. `stop` is inclusive. */
   zRange(
     key: string,

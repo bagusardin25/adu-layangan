@@ -143,9 +143,12 @@ export function drawSunAndMoon(ctx: Ctx, v: View, hour: number): void {
 /** Paints the land in front of the sky: a volcano, hills, and the far kampung. Kept as a picture. */
 export function paintLand(ctx: Ctx, v: View, p: Palette): void {
   const width = v.right - v.left;
+  // Base sky gradient used to seal the volcano and hills opaque before glazing their haze
+  // colours, so the sun and moon never bleed through solid land behind them.
+  const sky = ctx.createLinearGradient(0, 0, 0, ROOF_Y);
+  for (const [at, colour] of p.sky) sky.addColorStop(at, colour);
 
-  // A volcano far away, pale in the haze.
-  ctx.fillStyle = p.volcano;
+  // A volcano far away, pale in the haze yet solid against the sun behind it.
   ctx.beginPath();
   ctx.moveTo(-60, 528);
   ctx.quadraticCurveTo(52, 506, 97, 436);
@@ -153,16 +156,21 @@ export function paintLand(ctx: Ctx, v: View, p: Palette): void {
   ctx.lineTo(112, 433);
   ctx.quadraticCurveTo(150, 502, 262, 528);
   ctx.closePath();
+  ctx.fillStyle = sky;
+  ctx.fill();
+  ctx.fillStyle = p.volcano;
   ctx.fill();
 
-  // Hills.
-  ctx.fillStyle = p.hills;
+  // Hills, likewise opaque so a low sun or moon is cleanly hidden behind the ridge.
   ctx.beginPath();
   ctx.moveTo(v.left - 2, ROOF_Y + 40);
   for (let x = v.left - 2; x <= v.right + 6; x += 6)
     ctx.lineTo(x, 510 + Math.sin(x / 41) * 8 + Math.sin(x / 17 + 1) * 3);
   ctx.lineTo(v.right + 6, ROOF_Y + 40);
   ctx.closePath();
+  ctx.fillStyle = sky;
+  ctx.fill();
+  ctx.fillStyle = p.hills;
   ctx.fill();
 
   farKampung(ctx, v, p);

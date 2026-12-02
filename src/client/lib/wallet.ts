@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { CoinLine } from '../../shared/coins.ts';
+import type { CapturedKite } from '../../shared/collection.ts';
 import type { KampungBoard, KampungId } from '../../shared/kampung.ts';
 import type { Taps } from '../../shared/sim/match.ts';
 
@@ -30,6 +31,8 @@ export type RoundAnswer = {
   kingCut: boolean;
   names: string[];
   standings: Standing[];
+  weeklyStandings: Standing[];
+  captured: CapturedKite[];
   /** The kampung this round's points went to, if it was scored and the player has one. */
   kampung: KampungId | null;
   kampungs: KampungBoard;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { decide } from '../../shared/sim/ai.ts';
+import { HAZARD_CALL } from '../../shared/sim/hazards.ts';
 import { sound } from './sound.ts';
 import {
   aftermath,
@@ -59,6 +60,9 @@ const ATTRACT_RESTART_MS = 3500;
 const GOLD = '255, 236, 190';
 const RED = '255, 120, 110';
 const ROOF_DUST = ['#A1462C', '#D9B88F', '#7C3324'];
+const POLE_SPARKS = ['#FFE08A', '#FFB347', '#FFF8E2'];
+const PALM_LEAVES = ['#3C6B42', '#6B9B4E', '#C4A255'];
+const BIRD_FEATHERS = ['#F5E6C8', '#443248', '#D8B48A'];
 
 export type ArenaProps = {
   sky: Sky;
@@ -307,6 +311,26 @@ export function Arena({
 
       for (const e of match.events.slice(seen)) {
         if (e.type === 'end') continue;
+        if (e.type === 'hazard') {
+          if (e.victim !== PLAYER_ID) continue;
+          floaters.push({
+            x: e.x,
+            y: e.y - 22,
+            text: HAZARD_CALL[e.kind],
+            born: t,
+            tone: 'loss',
+          });
+          jolt(stage, t, 5);
+          const palette =
+            e.kind === 'pole'
+              ? POLE_SPARKS
+              : e.kind === 'palm'
+                ? PALM_LEAVES
+                : BIRD_FEATHERS;
+          burst(stage, e.x, e.y, palette, t, 14);
+          if (mode === 'play') sound.playRoofHit();
+          continue;
+        }
         const victim = match.kites[e.victim];
         const lost = e.victim === PLAYER_ID;
         if (e.type === 'crash') {

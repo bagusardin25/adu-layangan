@@ -197,3 +197,18 @@ test('the day’s post title names Raja Langit and yesterday’s winning kampung
     'Adu Layangan · Day 1 · Cut down the kampung'
   );
 });
+
+test('weekly kampung championship accumulates points across the Monday–Sunday week', async () => {
+  const day = await scoringDay();
+  const { send, get, clock } = setup(day);
+  await send('/api/kampung', { kampung: 'hulu' });
+  const r1 = await send<{ score: number }>('/api/round', { day, taps: [] });
+  const view1 = await get<KampungAnswer>('/api/kampung');
+  assert.equal(view1.board.week?.[0]?.id, 'hulu');
+  assert.equal(view1.board.week?.[0]?.points, r1.data.score);
+
+  // Move 7 days forward into the next week: the new week starts at 0.
+  clock.day = day + 7;
+  const nextWeek = await get<KampungAnswer>('/api/kampung');
+  assert.ok(nextWeek.board.week?.every((k) => k.points === 0));
+});

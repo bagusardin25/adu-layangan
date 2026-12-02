@@ -39,6 +39,8 @@ export type KampungBoard = {
   today: KampungScore[];
   /** The kampung that won yesterday, if anyone flew yesterday. */
   yesterday: KampungId | null;
+  /** This week's accumulated kampung points (Monday to Sunday UTC). */
+  week?: KampungScore[];
 };
 
 export const isKampung = (value: unknown): value is KampungId =>

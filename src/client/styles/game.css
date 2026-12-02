@@ -62,6 +62,7 @@
   height: 100%;
 }
 
+/* Cut-corner tag on the sky: matches the game's paper-cut language instead of a glass pill. */
 .sound-toggle {
   position: absolute;
   top: calc(var(--s-3) + env(safe-area-inset-top));
@@ -73,33 +74,42 @@
   width: 2.25rem;
   height: 2.25rem;
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 0.18);
-  border-radius: 999px;
-  background: rgb(20 26 51 / 0.6);
+  border: 1.5px solid rgb(255 246 232 / 0.24);
+  border-radius: var(--radius);
+  background: rgb(20 26 51 / 0.78);
   color: var(--ink-2);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 2px 0 rgb(8 6 24 / 0.55);
   cursor: pointer;
   touch-action: manipulation;
   transition:
     background 0.15s var(--ease),
     color 0.15s var(--ease),
-    transform 0.1s var(--ease);
+    transform 0.1s var(--ease),
+    opacity 0.15s var(--ease);
 }
 
 .sound-toggle:hover {
-  background: rgb(20 26 51 / 0.85);
+  background: rgb(20 26 51 / 0.92);
+  border-color: rgb(255 246 232 / 0.42);
   color: var(--ink);
-  transform: scale(1.06);
 }
 
 .sound-toggle:active {
-  transform: scale(0.94);
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgb(8 6 24 / 0.55);
 }
 
 .sound-toggle:focus-visible {
   outline: none;
   box-shadow: var(--focus);
+}
+
+/* Keep the mute button out of the way of tall paper sheets, results, and full-sky previews. */
+.game[data-sheet='open'] .sound-toggle,
+.game[data-phase='over'] .sound-toggle,
+.game[data-peeking='true'] .sound-toggle {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .hud {
@@ -133,8 +143,8 @@
   display: grid;
   gap: 4px;
   padding: 6px 10px;
-  border-radius: 12px;
-  background: rgb(20 26 51 / 0.42);
+  border-radius: var(--radius);
+  background: rgb(20 26 51 / 0.52);
 }
 
 /* Each bar says what it measures and how much is left. */
@@ -167,8 +177,8 @@
 .hud__bar {
   display: block;
   height: 8px;
-  border-radius: 99px;
-  background: rgb(20 26 51 / 0.55);
+  border-radius: 3px;
+  background: rgb(20 26 51 / 0.58);
   overflow: hidden;
 }
 
@@ -191,8 +201,8 @@
 .hud__score {
   min-width: 3.5ch;
   padding: 2px 10px;
-  border-radius: 99px;
-  background: rgb(20 26 51 / 0.65);
+  border-radius: var(--radius);
+  background: rgb(20 26 51 / 0.7);
   font-family: var(--font-display);
   font-weight: 800;
   font-size: var(--step-2);
@@ -230,6 +240,39 @@
     rgb(20 26 51 / 0) 60%,
     rgb(20 26 51 / 0.82)
   );
+  transition: background 280ms var(--ease);
+}
+
+/* While switching Morning / Noon / Dusk / Night, fade the card away so the player can watch
+   the sun and moon sweep across the sky while the switcher stays put under their thumb. */
+.overlay--ready .wordmark,
+.overlay--ready .ready__day,
+.overlay--ready .sky-twist,
+.overlay--ready .old-post,
+.overlay--ready .ready__card,
+.overlay--ready .how {
+  transition:
+    opacity 260ms var(--ease),
+    transform 260ms var(--ease);
+}
+
+.overlay--ready[data-peeking='true'] {
+  background: transparent;
+}
+
+.overlay--ready[data-peeking='true'] .wordmark,
+.overlay--ready[data-peeking='true'] .ready__day,
+.overlay--ready[data-peeking='true'] .sky-twist,
+.overlay--ready[data-peeking='true'] .old-post,
+.overlay--ready[data-peeking='true'] .ready__card,
+.overlay--ready[data-peeking='true'] .how {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.985);
+  pointer-events: none;
+}
+
+.overlay--ready[data-peeking='true'] .ready__card * {
+  pointer-events: none;
 }
 
 .wordmark {
@@ -264,6 +307,22 @@
   font-size: var(--step--1);
   font-weight: 600;
   color: var(--ink-2);
+}
+
+/* Written straight on the sky under the date: no capsule or card, so the paper stays the only
+   sheet on screen. */
+.sky-twist {
+  max-width: min(100%, 21rem);
+  font-size: 0.75rem;
+  color: var(--ink-2);
+  line-height: 1.3;
+  text-shadow: 0 1px 4px rgb(10 12 30 / 0.9);
+  text-wrap: balance;
+}
+
+.sky-twist strong {
+  color: var(--brass);
+  font-weight: 700;
 }
 
 .rivals {
@@ -758,14 +817,14 @@
 /* Tabs sit on one ruled line; the open tab is underlined with a length of red string. */
 .tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--line);
 }
 
 .tabs__tab {
   min-height: 40px;
   margin-bottom: -1px;
-  padding: 0 8px;
+  padding: 0 4px;
   border: 0;
   border-bottom: 3px solid transparent;
   border-radius: 0;
@@ -773,7 +832,8 @@
   color: var(--ink-3);
   font-family: var(--font-text);
   font-weight: 600;
-  font-size: var(--step--1);
+  font-size: 0.8125rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -993,16 +1053,67 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: 5px;
   width: 100%;
   font-size: var(--step--1);
   text-align: left;
 }
 
 .standings li {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--s-3);
+  display: grid;
+  grid-template-columns: 1.9rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--stage);
+}
+
+.standings li[data-mine] {
+  border-color: var(--brass-dim);
+  box-shadow: inset 3px 0 0 var(--brass);
+}
+
+.standings__rank {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.8125rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.standings li:first-child .standings__rank {
+  color: var(--brass-strong);
+}
+
+.standings__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.standings__you {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgb(184 30 43 / 0.12);
+  color: var(--brass-strong);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.standings__score {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 
 .share {
@@ -1134,7 +1245,7 @@
 
 .result__more[open] {
   display: grid;
-  gap: var(--s-2);
+  gap: var(--s-3);
   padding-bottom: var(--s-3);
 }
 
@@ -1144,13 +1255,108 @@
   margin: 0 var(--s-3);
 }
 
-.result__more-label {
-  margin-top: var(--s-2);
+.details-section {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.details-section--board {
+  padding-top: var(--s-3);
+  border-top: 1px dashed var(--line-strong);
+}
+
+.details-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.details-section__total {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.details-section__sub {
+  margin-top: -2px;
+  font-size: 0.75rem;
+  color: var(--ink-3);
+}
+
+.details-section__empty {
+  font-size: 0.8125rem;
+  color: var(--ink-3);
+  text-align: center;
+  padding: var(--s-2) 0;
+}
+
+.board-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+}
+
+.board-tabs__btn {
+  min-height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--ink-3);
+  font-family: var(--font-text);
   font-size: 0.75rem;
   font-weight: 700;
+  cursor: pointer;
+}
+
+.board-tabs__btn:hover {
+  color: var(--ink);
+}
+
+.board-tabs__btn[aria-selected='true'] {
+  background: var(--brass);
+  color: var(--on-brass);
+}
+
+.coin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.coin-chips__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--brass-strong);
+}
+
+.coin-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--stage);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.result__more-label {
+  font-size: 0.75rem;
+  font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .result__more .result__best {
@@ -1176,8 +1382,97 @@
   text-underline-offset: 3px;
 }
 
-.ready__head > .report {
+.ready__head > .report,
+.how > .report {
   text-shadow: 0 1px 3px rgb(10 12 30 / 0.95);
+}
+
+.how > .report {
+  min-height: 28px;
+  font-size: 0.75rem;
+  opacity: 0.82;
+}
+
+/* Captured kites bag inside the workshop. */
+.bag-empty {
+  padding: var(--s-4) var(--s-3);
+  border-radius: var(--radius);
+  background: var(--stage-2);
+  font-size: var(--step--1);
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.bag-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 224px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.bag-item {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage-2);
+  text-align: center;
+}
+
+.bag-item[data-king] {
+  border-color: var(--brass);
+  background: var(--stage);
+}
+
+.bag-item__king {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--brass);
+  color: var(--on-brass);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bag-item__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.bag-item__day {
+  font-size: 0.6875rem;
+  color: var(--ink-3);
+}
+
+.result__captured {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ok);
+  text-wrap: balance;
+}
+
+.weekly-kampungs {
+  display: grid;
+  gap: 6px;
+  padding-top: var(--s-2);
+  border-top: 1px dashed var(--line);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1961,15 +2256,15 @@ button.rival:hover {
   }
 }
 
-/* Open in an older day's post: one tap to today's. On the sky, not on paper. */
+/* Open in an older day's post: one tap to today's. Cut-edge tab on the sky. */
 .old-post {
   pointer-events: auto;
   max-width: min(100%, 22rem);
   min-height: 40px;
   padding: 6px 14px;
-  border: 1px solid var(--brass-dim);
-  border-radius: 999px;
-  background: rgb(20 26 51 / 0.86);
+  border: 1.5px solid var(--brass-dim);
+  border-radius: var(--radius);
+  background: rgb(20 26 51 / 0.88);
   color: var(--brass-strong);
   font-family: var(--font-text);
   font-size: 0.8125rem;

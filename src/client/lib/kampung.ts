@@ -21,7 +21,11 @@ const EMPTY: KampungView = {
   kampung: null,
   flair: null,
   canFlair: false,
-  board: { today: rankKampungs({}), yesterday: null },
+  board: {
+    today: rankKampungs({}),
+    yesterday: null,
+    week: rankKampungs({}),
+  },
 };
 
 async function post(path: string, body: unknown): Promise<KampungView> {

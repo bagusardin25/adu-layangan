@@ -20,6 +20,7 @@ import {
 import type { Air } from './backdrop.ts';
 import { skyLook, tailYOf } from './design.ts';
 import type { Look } from './design.ts';
+import { drawFixedHazards, drawMovingHazards } from './hazards.ts';
 import { drawKampungLife, paintKampung } from './kampung.ts';
 import {
   createTail,
@@ -32,7 +33,15 @@ import {
   updateTail,
 } from './kites.ts';
 import type { Bit, Pose, Tail } from './kites.ts';
-import { blendPalette, MOOD_HOUR, moodsAt, PALETTES } from './mood.ts';
+import {
+  blendPalette,
+  MOOD_HOUR,
+  moodsAt,
+  PALETTES,
+  TRIP_MAX_MS,
+  TRIP_MIN_MS,
+  TRIP_MS_PER_HOUR,
+} from './mood.ts';
 import type { Mood, Palette } from './mood.ts';
 import { clamp, inScreen, inWorld, TAU } from './view.ts';
 import type { Ctx, View } from './view.ts';
@@ -84,10 +93,6 @@ const FLASH_MS = 220;
 const RING_MS = 460;
 
 type Ring = { x: number; y: number; born: number; colour: string };
-/** A change of time of day takes a little longer the more hours the sky turns through. */
-const TRIP_MIN_MS = 900;
-const TRIP_MS_PER_HOUR = 140;
-const TRIP_MAX_MS = 2200;
 
 /** The still pictures for one time of day: the land behind the kites and the kampung in front. */
 type Layers = { land: HTMLCanvasElement; front: HTMLCanvasElement };
@@ -366,6 +371,9 @@ export function drawScene(ctx: Ctx, v: View, scene: Scene, stage: Stage): void {
   if (p.birds) drawBirds(ctx, v, now, p.birds);
   drawAir(ctx, v, stage.air, windOf, p, now, dt);
 
+  // Fixed daily hazards (power poles and tall palms) rise from the rooftops behind strings.
+  drawFixedHazards(ctx, match.sky.hazards, windOf(440), now, p);
+
   // Strings first, so kites sit on top of them.
   drawStrings(
     ctx,
@@ -422,6 +430,8 @@ export function drawScene(ctx: Ctx, v: View, scene: Scene, stage: Stage): void {
       ink: p.marker,
     });
   }
+  // Patrolling sky birds fly at kite height so players can dodge them cleanly.
+  drawMovingHazards(ctx, match.sky.hazards, tick, now, p);
   drawRings(ctx, stage.rings, now);
   drawBits(ctx, stage.bits, windOf(300), now, dt);
 

@@ -23,6 +23,21 @@ export const MOOD_HOUR: Record<Mood, number> = {
   malam: 22,
 };
 
+/** A change of time of day takes a little longer the more hours the sky turns through. */
+export const TRIP_MIN_MS = 900;
+export const TRIP_MS_PER_HOUR = 140;
+export const TRIP_MAX_MS = 2200;
+
+/** Duration of the sun/moon arc animation when switching between two times of day. */
+export function moodTripMs(from: Mood, to: Mood): number {
+  if (from === to) return 0;
+  let by = (MOOD_HOUR[to] - MOOD_HOUR[from]) % 24;
+  if (by > 12) by -= 24;
+  if (by < -12) by += 24;
+  const raw = TRIP_MIN_MS + Math.abs(by) * TRIP_MS_PER_HOUR;
+  return Math.max(TRIP_MIN_MS, Math.min(TRIP_MAX_MS, raw));
+}
+
 /** The times of day in clock order. */
 const BY_HOUR: readonly Mood[] = ['pagi', 'siang', 'sore', 'malam'];
 
