@@ -430,3 +430,70 @@ test('a card that failed to post can be posted again', async () => {
   assert.equal(retry.data.posted, true);
   assert.deepEqual(comments, ['APP', 'USER']);
 });
+
+test('a late round from yesterday never resets today’s streak', async () => {
+  const { send, clock, wallet } = setup();
+  clock.day = 7;
+  await send('/api/round', { day: 7, taps: await fly(7) });
+  clock.day = 8;
+  await send('/api/round', { day: 8, taps: await fly(8) });
+  assert.equal((await wallet()).streak, 2);
+  // Submitting a second flight attributed to day 7 on day 8 leaves the 2-day streak intact.
+  await send('/api/round', { day: 7, taps: await fly(7) });
+  assert.equal((await wallet()).streak, 2);
+});
+
+test('two concurrent buys of the same item never double-charge coins', async () => {
+  const { send, wallet } = setup();
+  // Starter coins = 100; tail:ganda costs 50 (affordable twice if unguarded).
+  const [a, b] = await Promise.all([
+    send('/api/shop/buy', { item: 'tail:ganda' }),
+    send('/api/shop/buy', { item: 'tail:ganda' }),
+  ]);
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  const w = await wallet();
+  assert.equal(w.coins, COINS.starter - 50, 'charged only once');
+  assert.deepEqual(w.owned, ['tail:ganda']);
+});
+
+test('cutting rival kites saves them to the player’s bag for 30 days', async () => {
+  const store = createMemoryStore();
+  const day = await dayWithCuts(5);
+  const app = createApp({
+    store,
+    now: () => dayStartMs(day) + 3600 * 1000,
+    player: () => ({ id: 't2_ani', name: 'ani' }),
+    postDay: () => undefined,
+    subredditName: () => 'AduLayangan',
+    createPost: async (d) => ({ id: `t3_post${d}` }),
+  });
+  const taps = await fly(day);
+  const res = await app.request('/api/round', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ day, taps }),
+  });
+  const round = (await res.json()) as {
+    captured: { id: string; name: string; day: number }[];
+  };
+  assert.ok(round.captured.length > 0, 'captured kites returned');
+  assert.equal(store.expiries.get('collection:t2_ani'), KEEP_SECONDS);
+
+  const bag = (await (await app.request('/api/collection')).json()) as {
+    guest: boolean;
+    items: { id: string; name: string; day: number }[];
+  };
+  assert.equal(bag.guest, false);
+  assert.deepEqual(bag.items, round.captured);
+
+  // Cutting the same rivals again on the same day does not duplicate entries.
+  const again = (await (
+    await app.request('/api/round', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ day, taps }),
+    })
+  ).json()) as { captured: unknown[] };
+  assert.equal(again.captured.length, 0);
+});

@@ -317,3 +317,36 @@ test('a kite entered between reads has its upvotes read right away', async () =>
     ]
   );
 });
+
+test('two concurrent first contest entries never post duplicate APP anchor comments', async () => {
+  const store = createMemoryStore();
+  const appPosts: string[] = [];
+  const clock = { day: 8 };
+  const playerHeader = (req: Request) => {
+    const id = req.headers.get('x-user') ?? 'ani';
+    return { id: `t2_${id}`, name: id };
+  };
+  const app = createApp({
+    store,
+    now: () => dayStartMs(clock.day) + 3600 * 1000,
+    player: playerHeader,
+    postDay: () => clock.day,
+    subredditName: () => 'AduLayangan',
+    createPost: async (day) => ({ id: `t3_post${day}` }),
+    postId: () => `t3_post${clock.day}`,
+    comment: async ({ as }) => {
+      if (as === 'APP') appPosts.push('APP');
+      await new Promise((r) => setTimeout(r, 15));
+      return { id: `t1_${appPosts.length}_${Math.random()}` };
+    },
+  });
+  const enter = (user: string) =>
+    app.request('/api/contest/enter', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-user': user },
+      body: '{}',
+    });
+  const [a, b] = await Promise.all([enter('ani'), enter('budi')]);
+  assert.equal(appPosts.length, 1, 'only one APP contest anchor created');
+  assert.deepEqual([a.status, b.status].sort(), [200, 503]);
+});

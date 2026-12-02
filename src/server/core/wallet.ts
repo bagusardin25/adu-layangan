@@ -6,6 +6,8 @@
 
 import { COIN_ROUNDS, COINS, coinsFor, total } from '../../shared/coins.ts';
 import type { CoinLine } from '../../shared/coins.ts';
+import type { CapturedKite } from '../../shared/collection.ts';
+import { weekOf } from '../../shared/days.ts';
 import { colourHex, itemOf } from '../../shared/kite.ts';
 import type { ItemId } from '../../shared/kite.ts';
 import { isKampung } from '../../shared/kampung.ts';
@@ -16,12 +18,22 @@ import type { Taps } from '../../shared/sim/match.ts';
 import { pack } from '../../shared/sim/ghost.ts';
 import { PLAYER_ID } from '../../shared/sim/types.ts';
 import type { EndReason, Match } from '../../shared/sim/types.ts';
-import { saveFlight, skyForFight, standingsFor, rankOf } from './fight.ts';
+import { capturedIn, saveCaptures } from './collection.ts';
+import {
+  rankOf,
+  saveFlight,
+  skyForFight,
+  standingsFor,
+  weekBoardKey,
+  weeklyStandingsFor,
+} from './fight.ts';
 import type { Standing } from './fight.ts';
 import { addPoints, kampungBoard } from './kampung.ts';
 import { loadProfile } from './profiles.ts';
 import { KEEP_SECONDS } from './posts.ts';
 import type { Store } from './store.ts';
+
+const PENDING_BUY = 'pending';
 
 const walletKey = (id: string) => `wallet:${id}`;
 const ownedKey = (id: string) => `owned:${id}`;
@@ -62,7 +74,9 @@ export async function loadWallet(
   ]);
   return {
     coins: Number(fields.coins) || 0,
-    owned: Object.keys(owned).filter((id): id is ItemId => !!itemOf(id)),
+    owned: Object.entries(owned)
+      .filter(([id, v]) => v !== PENDING_BUY && !!itemOf(id))
+      .map(([id]) => id as ItemId),
     streak: Number(fields.streak) || 0,
     spoolsLeft: Math.max(0, COIN_ROUNDS - (Number(flown) || 0)),
   };
@@ -84,6 +98,10 @@ export type RoundResult = {
   /** Names of the kites this round cut, as they appear in the sky. */
   names: string[];
   standings: Standing[];
+  /** This week's top flyers (sum of daily bests, Mon–Sun UTC). */
+  weeklyStandings: Standing[];
+  /** Kites newly added to the player's captured collection on this flight. */
+  captured: CapturedKite[];
   /** The kampung this round's points went to; null when it was not scored or has none. */
   kampung: KampungId | null;
   /** The day's kampung points, after this round. */
@@ -135,6 +153,7 @@ export async function playRound(
   let lines: CoinLine[] = [];
   let streak: number;
   let kampung: KampungId | null = null;
+  let captured: CapturedKite[] = [];
 
   if (counted) {
     const first = flown === 1;
@@ -142,11 +161,16 @@ export async function playRound(
       const fields = await store.hGetAll(walletKey(playerId));
       const lastDay = Number(fields.lastDay) || 0;
       const before = Number(fields.streak) || 0;
-      streak = lastDay === day ? before : lastDay === day - 1 ? before + 1 : 1;
-      await store.hSet(walletKey(playerId), {
-        lastDay: String(day),
-        streak: String(streak),
-      });
+      if (lastDay > day) {
+        // A late flight from yesterday after already flying today never resets today's streak.
+        streak = before;
+      } else {
+        streak = lastDay === day ? before : lastDay === day - 1 ? before + 1 : 1;
+        await store.hSet(walletKey(playerId), {
+          lastDay: String(day),
+          streak: String(streak),
+        });
+      }
     } else {
       const fields = await store.hGetAll(walletKey(playerId));
       streak = Number(fields.streak) || 0;
@@ -157,6 +181,12 @@ export async function playRound(
     const previous = await store.zScore(boardKey(day), playerId);
     if (previous === undefined || match.score > previous) {
       await store.zAdd(boardKey(day), { member: playerId, score: match.score });
+      const delta = match.score - (previous ?? 0);
+      if (delta > 0) {
+        const wKey = weekBoardKey(weekOf(day));
+        await store.zIncrBy(wKey, playerId, delta);
+        await store.expire(wKey, KEEP_SECONDS);
+      }
       const { profile } = await loadProfile(store, {
         id: playerId,
         name: playerName,
@@ -169,11 +199,13 @@ export async function playRound(
           colourHex(profile.design.main),
           colourHex(profile.design.trim),
         ],
+        design: profile.design,
         track: pack(samples),
       });
     }
     await store.expire(boardKey(day), KEEP_SECONDS);
     await keep(store, playerId);
+    captured = await saveCaptures(store, playerId, capturedIn(match, day));
     // Every scored flight counts for the kampung, not only the day's best.
     kampung = await addPoints(store, day, playerId, match.score);
   } else {
@@ -185,6 +217,7 @@ export async function playRound(
   const best = (await store.zScore(boardKey(day), playerId)) ?? 0;
   const rank = await rankOf(store, day, playerId);
   const standings = await standingsFor(store, day);
+  const weeklyStandings = await weeklyStandingsFor(store, day);
   const result: RoundResult = {
     score: match.score,
     cuts: match.cuts,
@@ -198,6 +231,8 @@ export async function playRound(
     kingCut: cut.kingCut,
     names: cut.names,
     standings,
+    weeklyStandings,
+    captured,
     kampung,
     kampungs: await kampungBoard(store, day),
   };
@@ -263,7 +298,7 @@ export type BuyResult =
   | { ok: true; wallet: Wallet }
   | { ok: false; error: string; status: 400 | 404 };
 
-/** Buys an item with coins. Buying something already owned costs nothing. */
+/** Buys an item with coins. Buying something already owned costs nothing, even concurrently. */
 export async function buyItem(
   store: Store,
   playerId: string,
@@ -275,11 +310,18 @@ export async function buyItem(
   const before = await loadWallet(store, playerId, day);
   if (before.owned.includes(item.id)) return { ok: true, wallet: before };
 
+  // Claim ownership atomically before spending so two parallel buys of the same item never
+  // charge twice.
+  const claimed = await store.hSetNX(ownedKey(playerId), item.id, PENDING_BUY);
+  if (claimed === 0)
+    return { ok: true, wallet: await loadWallet(store, playerId, day) };
+
   // Take the coins first, and give them back if that went below zero: two buys at once can
   // never spend the same coins twice.
   const left = await store.hIncrBy(walletKey(playerId), 'coins', -item.price);
   if (left < 0) {
     await store.hIncrBy(walletKey(playerId), 'coins', item.price);
+    await store.hDel(ownedKey(playerId), [item.id]);
     return { ok: false, error: 'Not enough coins yet.', status: 400 };
   }
   await store.hSet(ownedKey(playerId), { [item.id]: String(day) });
@@ -292,5 +334,7 @@ export async function ownedItems(
   store: Store,
   playerId: string
 ): Promise<string[]> {
-  return Object.keys(await store.hGetAll(ownedKey(playerId)));
+  return Object.entries(await store.hGetAll(ownedKey(playerId)))
+    .filter(([, v]) => v !== PENDING_BUY)
+    .map(([id]) => id);
 }

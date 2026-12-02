@@ -119,21 +119,32 @@ export async function dropEntry(
   await store.hDel(entriesKey(day), [userId]);
 }
 
-/** The app's comment that entries reply to, once it exists. */
-export async function contestThread(
-  store: Store,
-  day: number
-): Promise<string | undefined> {
-  return store.get(threadKey(day));
-}
-
-export async function setContestThread(
+/**
+ * Returns the app's contest anchor comment for a day, creating it at most once even when two
+ * players enter at the same moment. Returns null while another caller is creating it.
+ */
+export async function ensureContestThread(
   store: Store,
   day: number,
-  commentId: string
-): Promise<void> {
-  await store.set(threadKey(day), commentId);
-  await store.expire(threadKey(day), KEEP_SECONDS);
+  create: () => Promise<{ id: string }>
+): Promise<string | null> {
+  const existing = await store.get(threadKey(day));
+  if (existing) return existing;
+  const claimed = await store.hSetNX('contest-threads', String(day), PENDING);
+  if (claimed === 0) {
+    const id = await store.hGet('contest-threads', String(day));
+    return id && id !== PENDING ? id : null;
+  }
+  try {
+    const anchor = await create();
+    await store.hSet('contest-threads', { [String(day)]: anchor.id });
+    await store.set(threadKey(day), anchor.id);
+    await store.expire(threadKey(day), KEEP_SECONDS);
+    return anchor.id;
+  } catch (error) {
+    await store.hDel('contest-threads', [String(day)]);
+    throw error;
+  }
 }
 
 /**
