@@ -3,6 +3,14 @@
 
 import { kampungOf } from './kampung.ts';
 import type { KampungId } from './kampung.ts';
+import type { HazardKind } from './sim/types.ts';
+
+/** How a crash reads on the card when a daily hazard snapped the string. */
+const HAZARD_ENDING: Record<HazardKind, string> = {
+  pole: 'Snagged on a power pole',
+  palm: 'Tangled in a palm',
+  bird: 'Knocked down by a bird',
+};
 
 export type Card = {
   day: number;
@@ -16,6 +24,8 @@ export type Card = {
   counted: boolean;
   /** The kampung the flight's points went to. */
   kampung: KampungId | null;
+  /** The hazard that brought the kite down. Absent on cards saved before hazards existed. */
+  hazard?: HazardKind | null;
 };
 
 /** The comment body. Plain text, short enough to read in the thread. */
@@ -28,7 +38,9 @@ export function flightCard(card: Card): string {
       : card.reason === 'time'
         ? 'Lasted the round'
         : card.reason === 'crashed'
-          ? 'Caught on the roofs'
+          ? card.hazard
+            ? HAZARD_ENDING[card.hazard]
+            : 'Caught on the roofs'
           : 'String cut';
   const place = card.counted
     ? card.rank

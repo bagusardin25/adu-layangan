@@ -16,6 +16,7 @@ import type { Card } from '../../shared/card.ts';
 import { playTaps } from '../../shared/sim/match.ts';
 import type { Taps } from '../../shared/sim/match.ts';
 import { pack } from '../../shared/sim/ghost.ts';
+import { downedBy, isHazardKind } from '../../shared/sim/hazards.ts';
 import { PLAYER_ID } from '../../shared/sim/types.ts';
 import type { EndReason, Match } from '../../shared/sim/types.ts';
 import { capturedIn, saveCaptures } from './collection.ts';
@@ -165,7 +166,8 @@ export async function playRound(
         // A late flight from yesterday after already flying today never resets today's streak.
         streak = before;
       } else {
-        streak = lastDay === day ? before : lastDay === day - 1 ? before + 1 : 1;
+        streak =
+          lastDay === day ? before : lastDay === day - 1 ? before + 1 : 1;
         await store.hSet(walletKey(playerId), {
           lastDay: String(day),
           streak: String(streak),
@@ -248,6 +250,7 @@ export async function playRound(
       names: result.names,
       counted: result.counted,
       kampung: result.kampung,
+      hazard: downedBy(match),
     })
   );
   await store.expire(lastKey(playerId), KEEP_SECONDS);
@@ -273,6 +276,7 @@ export async function lastFlight(
       names?: unknown;
       counted?: unknown;
       kampung?: unknown;
+      hazard?: unknown;
     };
     if (typeof data.day !== 'number' || typeof data.score !== 'number')
       return null;
@@ -288,6 +292,7 @@ export async function lastFlight(
         : [],
       counted: data.counted === true,
       kampung: isKampung(data.kampung) ? data.kampung : null,
+      hazard: isHazardKind(data.hazard) ? data.hazard : null,
     };
   } catch {
     return null;
@@ -316,15 +321,32 @@ export async function buyItem(
   if (claimed === 0)
     return { ok: true, wallet: await loadWallet(store, playerId, day) };
 
-  // Take the coins first, and give them back if that went below zero: two buys at once can
-  // never spend the same coins twice.
-  const left = await store.hIncrBy(walletKey(playerId), 'coins', -item.price);
-  if (left < 0) {
-    await store.hIncrBy(walletKey(playerId), 'coins', item.price);
-    await store.hDel(ownedKey(playerId), [item.id]);
-    return { ok: false, error: 'Not enough coins yet.', status: 400 };
+  // From here on, a failure must release the claim: a claim left behind would make the item
+  // look bought by someone else forever, so it could never be bought again.
+  let charged = false;
+  try {
+    // Take the coins first, and give them back if that went below zero: two buys at once can
+    // never spend the same coins twice.
+    const left = await store.hIncrBy(walletKey(playerId), 'coins', -item.price);
+    charged = true;
+    if (left < 0) {
+      await store.hIncrBy(walletKey(playerId), 'coins', item.price);
+      // Only now are the coins back; if giving them back failed, the catch below tries again.
+      charged = false;
+      await store.hDel(ownedKey(playerId), [item.id]);
+      return { ok: false, error: 'Not enough coins yet.', status: 400 };
+    }
+    await store.hSet(ownedKey(playerId), { [item.id]: String(day) });
+  } catch (error) {
+    // Coins back first, and the claim released even if that fails, so neither step skips the other.
+    try {
+      if (charged)
+        await store.hIncrBy(walletKey(playerId), 'coins', item.price);
+    } finally {
+      await store.hDel(ownedKey(playerId), [item.id]);
+    }
+    throw error;
   }
-  await store.hSet(ownedKey(playerId), { [item.id]: String(day) });
   await keep(store, playerId);
   return { ok: true, wallet: await loadWallet(store, playerId, day) };
 }

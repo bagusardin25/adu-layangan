@@ -11,6 +11,7 @@ import { createApp } from './app.ts';
 import { skyForFight } from './core/fight.ts';
 import { createMemoryStore } from './core/memoryStore.ts';
 import { KEEP_SECONDS } from './core/posts.ts';
+import { buyItem, loadWallet } from './core/wallet.ts';
 
 type WalletAnswer = {
   guest?: boolean;
@@ -496,4 +497,85 @@ test('cutting rival kites saves them to the player’s bag for 30 days', async (
     })
   ).json()) as { captured: unknown[] };
   assert.equal(again.captured.length, 0);
+});
+
+test('a buy that fails part-way costs nothing and can be tried again', async () => {
+  const store = createMemoryStore();
+  const realHSet = store.hSet.bind(store);
+  const realHIncrBy = store.hIncrBy.bind(store);
+  const fail = { hSet: false, hIncrBy: false };
+  store.hSet = async (key, values) => {
+    if (fail.hSet && key.startsWith('owned:')) {
+      fail.hSet = false;
+      throw new Error('redis is down');
+    }
+    return realHSet(key, values);
+  };
+  store.hIncrBy = async (key, field, by) => {
+    if (fail.hIncrBy && field === 'coins') {
+      fail.hIncrBy = false;
+      throw new Error('redis is down');
+    }
+    return realHIncrBy(key, field, by);
+  };
+
+  // Fails after the coins were taken: they come back and the item is not left half-bought.
+  fail.hSet = true;
+  await assert.rejects(
+    buyItem(store, 't2_ani', 5, 'tail:ganda'),
+    /redis is down/
+  );
+  let w = await loadWallet(store, 't2_ani', 5);
+  assert.equal(w.coins, COINS.starter);
+  assert.deepEqual(w.owned, []);
+  assert.deepEqual(
+    await store.hGetAll('owned:t2_ani'),
+    {},
+    'no claim left behind'
+  );
+
+  // Fails before the coins were taken: nothing to give back, and the claim is gone too.
+  fail.hIncrBy = true;
+  await assert.rejects(
+    buyItem(store, 't2_ani', 5, 'tail:ganda'),
+    /redis is down/
+  );
+  assert.deepEqual(
+    await store.hGetAll('owned:t2_ani'),
+    {},
+    'no claim left behind'
+  );
+
+  const retry = await buyItem(store, 't2_ani', 5, 'tail:ganda');
+  assert.equal(retry.ok, true);
+  w = await loadWallet(store, 't2_ani', 5);
+  assert.equal(w.coins, COINS.starter - 50);
+  assert.deepEqual(w.owned, ['tail:ganda']);
+});
+
+test('a short buy whose refund fails once still gives every coin back', async () => {
+  const store = createMemoryStore();
+  await store.hSet('wallet:t2_budi', { coins: '10' });
+  const realHIncrBy = store.hIncrBy.bind(store);
+  let failRefund = true;
+  store.hIncrBy = async (key, field, by) => {
+    if (failRefund && field === 'coins' && by > 0) {
+      failRefund = false;
+      throw new Error('redis is down');
+    }
+    return realHIncrBy(key, field, by);
+  };
+
+  await assert.rejects(
+    buyItem(store, 't2_budi', 5, 'tail:ganda'),
+    /redis is down/
+  );
+  const w = await loadWallet(store, 't2_budi', 5);
+  assert.equal(w.coins, 10, 'the coins taken for the buy came back');
+  assert.deepEqual(w.owned, []);
+  assert.deepEqual(
+    await store.hGetAll('owned:t2_budi'),
+    {},
+    'no claim left behind'
+  );
 });

@@ -8,6 +8,7 @@ import type { CSSProperties } from 'react';
 import { dayLabel, dayNumber } from '../shared/days.ts';
 import { keepOwned, nameOf } from '../shared/kite.ts';
 import type { Profile } from '../shared/kite.ts';
+import { downedBy } from '../shared/sim/hazards.ts';
 import { lessonSky } from '../shared/sim/lesson.ts';
 import type { Taps } from '../shared/sim/match.ts';
 import {
@@ -16,7 +17,7 @@ import {
   ROUND_TICKS,
   TICKS_PER_SECOND,
 } from '../shared/sim/types.ts';
-import type { Match, Sky } from '../shared/sim/types.ts';
+import type { EndReason, HazardKind, Match, Sky } from '../shared/sim/types.ts';
 import { Arena } from './arena/Arena.tsx';
 import { ghostLook, lookOf, rivalLook, skyLook } from './arena/design.ts';
 import { loadMood, MOODS, moodTripMs, saveMood } from './arena/mood.ts';
@@ -582,12 +583,25 @@ function Rivals({
   );
 }
 
-const TITLES: Record<NonNullable<Match['reason']>, [string, string]> = {
+const TITLES: Record<EndReason, [string, string]> = {
   cut: ['Layangan putus bro!', 'String snapped.'],
   crashed: ['Nyangkut mas bro!', 'Snagged on the roofs.'],
   time: ['Still flying!', 'Made it to the bell.'],
   cleared: ['Langit bersih GG!', 'Cleared the whole sky.'],
 };
+
+/** A crash that a daily hazard caused, named after what the kite hit. */
+const HAZARD_TITLES: Record<HazardKind, [string, string]> = {
+  pole: ['Nyangkut tiang bro!', 'Snagged on a power pole.'],
+  palm: ['Nyangkut kelapa bro!', 'Tangled in a palm.'],
+  bird: ['Disambar burung bro!', 'A bird snapped your string.'],
+};
+
+/** The headline and line under it for how the round ended. */
+function titleOf(match: Match, fallback: EndReason): [string, string] {
+  const hazard = downedBy(match);
+  return hazard ? HAZARD_TITLES[hazard] : TITLES[match.reason ?? fallback];
+}
 
 /** The kite that cut the player's string, if one did. */
 function killerOf(match: Match): Match['kites'][number] | null {
@@ -614,7 +628,7 @@ function Down({
   onWatch: () => void;
   onResult: () => void;
 }) {
-  const [title, sub] = TITLES[match.reason ?? 'cut'];
+  const [title, sub] = titleOf(match, 'cut');
   const killer = killerOf(match)?.name ?? null;
 
   if (watching) {
@@ -846,7 +860,7 @@ function Result({
   onAgain: () => void;
 }) {
   const reason = match.reason ?? 'time';
-  const [title, sub] = TITLES[reason];
+  const [title, sub] = titleOf(match, 'time');
   const cut = match.events.filter(
     (e) => e.type === 'cut' && e.by === PLAYER_ID
   );
@@ -880,8 +894,7 @@ function Result({
   const [boardTab, setBoardTab] = useState<'today' | 'week'>('today');
   const shownBest = answer?.best ?? best;
   const hasStandings = Boolean(
-    answer &&
-      (answer.standings.length > 0 || answer.weeklyStandings.length > 0)
+    answer && (answer.standings.length > 0 || answer.weeklyStandings.length > 0)
   );
   const activeBoard =
     boardTab === 'week'
