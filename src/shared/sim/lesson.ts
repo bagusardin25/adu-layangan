@@ -16,10 +16,11 @@ export function lessonSky(): Sky {
   const samples: Sample[] = [];
   for (let tick = 0; tick <= LESSON_SECONDS * TICKS_PER_SECOND; tick += 3) {
     const t = tick / TICKS_PER_SECOND;
-    const angle = Math.round(t * SWEEP);
+    // Starts offset to the upper-right so Si Latih never stacks over the player's kite at rest.
+    const angle = 256 + Math.round(t * SWEEP);
     // Sweeps across the player's string (x = 180) and back.
-    const x = Math.round(180 + sinA(angle) * 80);
-    samples.push({ x, y: 300, a: cosA(angle) >= 0 ? 256 : 768, f: 1 });
+    const x = Math.round(180 + sinA(angle) * 84);
+    samples.push({ x, y: 255, a: cosA(angle) >= 0 ? 256 : 768, f: 1 });
   }
   const base = skyForDay(1);
   return {
@@ -27,6 +28,8 @@ export function lessonSky(): Sky {
     windX: 4,
     windY: 0,
     gustAmp: 0,
+    condition: 'normal',
+    hazards: [],
     rivals: [],
     untimed: true,
     ghosts: [

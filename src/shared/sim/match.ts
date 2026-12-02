@@ -6,6 +6,7 @@
 
 import { decide } from './ai.ts';
 import { clamp, length } from './geometry.ts';
+import { HAZARD_COOLDOWN, hitHazard } from './hazards.ts';
 import { stringBend, touch, tracePoints } from './line.ts';
 import { SAMPLE_EVERY, sampleAt, unpack } from './ghost.ts';
 import { PLAYER_ANCHOR_X, PLAYER_COLOURS, PLAYER_HANDLING } from './sky.ts';
@@ -14,6 +15,7 @@ import {
   CRASH_Y,
   DT,
   HAND_Y,
+  HAZARD,
   PLAYER_ID,
   PLAYER_SHARPNESS,
   PLAYER_STRING_HEALTH,
@@ -58,8 +60,14 @@ const STRETCHED_SLACK = 0.2;
 
 /** Fray per tick, per unit of speed that two strings slide over each other. */
 const CUT_RATE = 0.0105;
+/** Extra cutting heat during a Benang Panas sky. */
+const HOT_CUT_MULT = 1.35;
+/** Extra thermal lift off the roofs during a Panas Terik sky. */
+const HOT_THERMAL_MULT = 1.45;
 /** Two limp strings lying across each other press together this much less than taut ones. */
 const LIMP = 0.8;
+/** How hard a kite bounces off a daily sky hazard. */
+const HAZARD_BOUNCE = 115;
 /**
  * When the rivals fight on after the player is down, their strings wear this much slower, so a
  * duel lasts long enough to watch. It changes nothing about a scored round.
@@ -93,6 +101,7 @@ type KiteBase = Omit<
   | 'hitBy'
   | 'rest'
   | 'engaged'
+  | 'hazardRest'
   | 'endTick'
   | 'endX'
   | 'endY'
@@ -120,6 +129,7 @@ function kite(id: number, base: KiteBase): Kite {
     hitBy: -1,
     rest: 0,
     engaged: false,
+    hazardRest: 0,
     endTick: -1,
     endX: 0,
     endY: 0,
@@ -200,8 +210,38 @@ const sharpnessOf = (k: Kite): number =>
   k.role === 'player' ? PLAYER_SHARPNESS : 1;
 
 /** The lift of the warm air at a height: zero high up, strongest at the roofs. */
-export function thermalAt(y: number): number {
-  return THERMAL * clamp((y - THERMAL_TOP) / (CRASH_Y - THERMAL_TOP), 0, 1);
+export function thermalAt(y: number, sky?: Pick<Sky, 'condition'>): number {
+  const mult = sky?.condition === 'panas_terik' ? HOT_THERMAL_MULT : 1;
+  return (
+    THERMAL * mult * clamp((y - THERMAL_TOP) / (CRASH_Y - THERMAL_TOP), 0, 1)
+  );
+}
+
+/** Keeps a kite on its string and inside the edges of the sky. */
+function tether(k: Kite): void {
+  const dx = k.x - k.ax;
+  const dy = k.y - k.ay;
+  const d = length(dx, dy);
+  if (d > STRING_LENGTH) {
+    k.x = k.ax + (dx * STRING_LENGTH) / d;
+    k.y = k.ay + (dy * STRING_LENGTH) / d;
+    const outward = (k.vx * dx + k.vy * dy) / d;
+    if (outward > 0) {
+      k.vx -= (outward * dx) / d;
+      k.vy -= (outward * dy) / d;
+    }
+  }
+  if (k.x < 8) {
+    k.x = 8;
+    if (k.vx < 0) k.vx = 0;
+  } else if (k.x > SKY_W - 8) {
+    k.x = SKY_W - 8;
+    if (k.vx > 0) k.vx = 0;
+  }
+  if (k.y < TOP_Y) {
+    k.y = TOP_Y;
+    if (k.vy < 0) k.vy = 0;
+  }
 }
 
 function move(k: Kite, sky: Sky, tick: number): void {
@@ -221,7 +261,7 @@ function move(k: Kite, sky: Sky, tick: number): void {
     // Slack, it spins, is carried by the wind, and sinks until the warm air holds it up.
     k.a = wrap(k.a + k.handling.spin);
     tvx = wind.x * SLACK_WIND;
-    tvy = wind.y * SLACK_WIND + SINK - thermalAt(k.y);
+    tvy = wind.y * SLACK_WIND + SINK - thermalAt(k.y, sky);
     response = SLACK_RESPONSE;
   }
   k.vx += (tvx - k.vx) * response;
@@ -229,33 +269,8 @@ function move(k: Kite, sky: Sky, tick: number): void {
   k.x += k.vx * DT;
   k.y += k.vy * DT;
 
-  // The string is only so long: a stretched string stops the kite moving away from the flyer.
-  const dx = k.x - k.ax;
-  const dy = k.y - k.ay;
-  const d = length(dx, dy);
-  const stretched = d >= STRING_LENGTH;
-  if (d > STRING_LENGTH) {
-    k.x = k.ax + (dx * STRING_LENGTH) / d;
-    k.y = k.ay + (dy * STRING_LENGTH) / d;
-    const outward = (k.vx * dx + k.vy * dy) / d;
-    if (outward > 0) {
-      k.vx -= (outward * dx) / d;
-      k.vy -= (outward * dy) / d;
-    }
-  }
-
-  // The edges of the sky.
-  if (k.x < 8) {
-    k.x = 8;
-    if (k.vx < 0) k.vx = 0;
-  } else if (k.x > SKY_W - 8) {
-    k.x = SKY_W - 8;
-    if (k.vx > 0) k.vx = 0;
-  }
-  if (k.y < TOP_Y) {
-    k.y = TOP_Y;
-    if (k.vy < 0) k.vy = 0;
-  }
+  const stretched = length(k.x - k.ax, k.y - k.ay) >= STRING_LENGTH;
+  tether(k);
 
   // The string goes taut quickly under a pull, and hangs loose again a moment after.
   if (k.pull) k.slack += (0 - k.slack) * TIGHTEN;
@@ -304,7 +319,8 @@ export function wear(
   a: Kite,
   sa: number,
   b: Kite,
-  sb: number
+  sb: number,
+  cutMult = 1
 ): { rub: number; toA: number; toB: number } {
   const ua = lineVelocity(a, sa);
   const ub = lineVelocity(b, sb);
@@ -313,7 +329,7 @@ export function wear(
   const pb = length(ub.x, ub.y);
   if (pa + pb === 0) return { rub: 0, toA: 0, toB: 0 };
   const press = 1 - LIMP * Math.min(a.slack, b.slack);
-  const grind = rub * press * CUT_RATE;
+  const grind = rub * press * CUT_RATE * cutMult;
   return {
     rub,
     toA: (grind * sharpnessOf(b) * pb) / (pa + pb),
@@ -376,10 +392,37 @@ function fly(match: Match, playerPull: boolean, freeForAll: boolean): void {
     if (k.track) follow(k, tick);
     else k.pull = pulls[i];
   });
-  for (const k of flying) if (!k.track) move(k, sky, tick);
+  for (const k of flying) {
+    if (k.track) continue;
+    move(k, sky, tick);
+    // Daily sky hazards bounce kites clear; only the player's string frays so rivals stay alive
+    // as scoring targets. Checked before strings are traced so sparks still sit on the strings.
+    const hit = hitHazard(k, sky.hazards, tick);
+    if (hit) {
+      k.vx = hit.nx * HAZARD_BOUNCE;
+      k.vy = hit.ny * HAZARD_BOUNCE;
+      k.x += hit.nx * 6;
+      k.y += hit.ny * 6;
+      if (dirY(k.a) > 0 && hit.kind !== 'bird') k.a = wrap(ANG / 2 - k.a);
+      tether(k);
+      if (k.role === 'player' && tick >= k.hazardRest) {
+        k.hazardRest = tick + HAZARD_COOLDOWN;
+        fray(k, HAZARD, hit.damage, k);
+        match.events.push({
+          type: 'hazard',
+          tick,
+          victim: k.id,
+          kind: hit.kind,
+          x: k.x,
+          y: k.y,
+        });
+      }
+    }
+  }
   for (const k of match.kites) if (k.state === 'cut') drift(k, sky, tick);
 
   // Strings that touch rub each other.
+  const cutMult = sky.condition === 'benang_panas' ? HOT_CUT_MULT : 1;
   const lines = flying.map((k) =>
     tracePoints(k.ax, k.ay, k.x, k.y, stringBend(k, sky, tick))
   );
@@ -391,7 +434,7 @@ function fly(match: Match, playerPull: boolean, freeForAll: boolean): void {
       if (!freeForAll && a.role !== 'player' && b.role !== 'player') continue;
       const at = touch(lines[i], lines[j]);
       if (!at) continue;
-      const w = wear(a, at.sa, b, at.sb);
+      const w = wear(a, at.sa, b, at.sb, cutMult);
       contacts.push({ x: at.x, y: at.y, a: a.id, b: b.id, rub: w.rub });
       const ease = freeForAll ? WATCH_WEAR : 1;
       if (w.toA > 0) fray(a, b.id, w.toA * ease, at);
@@ -434,7 +477,7 @@ function fly(match: Match, playerPull: boolean, freeForAll: boolean): void {
     }
     k.endTick = tick;
     k.endA = k.a > ANG / 2 ? k.a - ANG : k.a;
-    if (k.hitBy === ROOF) {
+    if (k.hitBy === ROOF || k.hitBy === HAZARD) {
       k.state = 'crashed';
       match.events.push({
         type: 'crash',

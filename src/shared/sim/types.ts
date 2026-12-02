@@ -2,12 +2,14 @@
 // and 640 tall, y grows downwards, and the rooftops where flyers stand are near the bottom.
 
 import type { ChosenKite } from '../contest.ts';
+import type { KiteDesign } from '../kite.ts';
 
 /** Simulation steps per second. A round is a whole number of steps, never wall-clock time. */
 export const TICKS_PER_SECOND = 60;
 export const DT = 1 / TICKS_PER_SECOND;
 export const ROUND_SECONDS = 60;
 export const ROUND_TICKS = ROUND_SECONDS * TICKS_PER_SECOND;
+export const ANG_HALF = 512;
 
 export const SKY_W = 360;
 export const SKY_H = 640;
@@ -19,6 +21,12 @@ export const HAND_Y = ROOF_Y - 12;
 export const CRASH_Y = 540;
 /** String damage from brushing a roof. Enough of it snaps the string. */
 export const ROOF_DAMAGE = 30;
+/** String damage from brushing a daily sky hazard. */
+export const HAZARD_DAMAGE = {
+  pole: 24,
+  palm: 20,
+  bird: 18,
+} as const;
 /** The top edge of the sky. */
 export const TOP_Y = 26;
 /** Longest a string can be. */
@@ -66,12 +74,39 @@ export type RivalSpec = Handling & {
   aim: number;
 };
 
+/** Daily weather/physics twist for the day's sky. */
+export type SkyCondition =
+  | 'normal'
+  | 'angin_ribut'
+  | 'panas_terik'
+  | 'benang_panas'
+  | 'angin_tenang';
+
+export type HazardKind = 'pole' | 'palm' | 'bird';
+
+/** A deterministic obstacle in the day's sky. */
+export type HazardSpec =
+  | { id: number; kind: 'pole'; x: number; topY: number; radius: number }
+  | { id: number; kind: 'palm'; x: number; y: number; radius: number }
+  | {
+      id: number;
+      kind: 'bird';
+      baseY: number;
+      /** Signed horizontal speed, sky units per second. */
+      speed: number;
+      /** Initial horizontal offset along its patrol path. */
+      phase: number;
+      radius: number;
+    };
+
 /** A recorded flight played back in someone else's sky. */
 export type GhostSpec = {
   id: string;
   /** The name the flyer used. The kite tag adds "Raja ·" for the king. */
   name: string;
   colors: readonly [string, string];
+  /** The flyer's full kite design, when saved. Older flights carry only `colors`. */
+  design?: KiteDesign;
   anchorX: number;
   kind: 'king' | 'ghost';
   /** Packed samples. See `pack` in ghost.ts. */
@@ -96,6 +131,10 @@ export type Sky = {
   /** Angle units per tick; the swing repeats every 1024 / gustRate ticks. */
   gustRate: number;
   gustPhase: number;
+  /** Today's sky condition, changing wind, thermals, or cut speed. */
+  condition?: SkyCondition;
+  /** Deterministic daily hazards: poles, palms, and patrolling birds. */
+  hazards?: readonly HazardSpec[];
   rivals: readonly RivalSpec[];
   /** Recorded flights. Absent on a sky that has not been given any. */
   ghosts?: readonly GhostSpec[];
@@ -134,6 +173,8 @@ export type Kite = {
   /** Rivals only: the tick until which the kite rests after an attack, and whether it is in one. */
   rest: number;
   engaged: boolean;
+  /** Tick until which a hazard brush does not fray this kite again. */
+  hazardRest: number;
   /** Tick the kite was cut or crashed, where its string parted, and how it was heading. */
   endTick: number;
   endX: number;
@@ -155,6 +196,14 @@ export type MatchEvent =
       x: number;
       y: number;
       points: number;
+    }
+  | {
+      type: 'hazard';
+      tick: number;
+      victim: number;
+      kind: HazardKind;
+      x: number;
+      y: number;
     }
   | { type: 'crash'; tick: number; victim: number; x: number; y: number }
   | { type: 'end'; tick: number; reason: EndReason; points: number };
@@ -190,3 +239,5 @@ export type Match = {
 export const PLAYER_ID = 0;
 /** Stands in for a kite id when the roofs did the damage. */
 export const ROOF = -2;
+/** Stands in for a kite id when a daily sky hazard did the damage. */
+export const HAZARD = -4;

@@ -51,6 +51,7 @@ export function place(
     id: spec.id,
     name: spec.name,
     colors: spec.colors,
+    ...(spec.design ? { design: spec.design } : {}),
     score: spec.score,
     anchorX,
     kind,
