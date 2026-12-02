@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { birdAt, BIRD_START_TICK, HAZARD_COOLDOWN } from './hazards.ts';
+import {
+  birdAt,
+  BIRD_START_TICK,
+  downedBy,
+  HAZARD_COOLDOWN,
+} from './hazards.ts';
 import { lessonSky } from './lesson.ts';
-import { createMatch, replay, step, thermalAt, wear } from './match.ts';
+import {
+  createMatch,
+  healthOf,
+  replay,
+  step,
+  thermalAt,
+  wear,
+} from './match.ts';
 import { seedGhosts } from './seeds.ts';
 import { conditionOf, PLAYER_ANCHOR_X, skyForDay } from './sky.ts';
-import { HAZARD, HAZARD_DAMAGE, PLAYER_ID } from './types.ts';
+import { HAZARD, HAZARD_DAMAGE, PLAYER_ID, ROOF } from './types.ts';
 import type { Sky } from './types.ts';
 
 test('each 5-day cycle includes all five sky conditions deterministically', () => {
@@ -90,6 +102,34 @@ test('brushing a hazard frays the player once per cooldown and replays identical
     again.events.filter((e) => e.type === 'hazard').length,
     live.events.filter((e) => e.type === 'hazard').length
   );
+});
+
+test('a hazard that snaps the string is named as what brought the kite down', () => {
+  const poleSky: Sky = {
+    ...skyForDay(1),
+    windX: 0,
+    gustAmp: 0,
+    rivals: [],
+    hazards: [{ id: 1, kind: 'pole', x: 180, topY: 280, radius: 12 }],
+  };
+  const match = createMatch(poleSky);
+  const me = match.kites[PLAYER_ID];
+  assert.equal(downedBy(match), null, 'nothing has come down yet');
+
+  // One brush from the pole is the last bit of string the player had left.
+  me.damage = healthOf(me) - 1;
+  for (let i = 0; i < 20 && !match.over; i++) step(match, true);
+  assert.equal(match.reason, 'crashed');
+  assert.equal(me.hitBy, HAZARD);
+  assert.equal(downedBy(match), 'pole');
+
+  assert.equal(
+    downedBy({ ...match, reason: 'cut' }),
+    null,
+    'a cut is not a hazard'
+  );
+  me.hitBy = ROOF;
+  assert.equal(downedBy(match), null, 'a roof crash is not a hazard');
 });
 
 test('seed ghosts rotate across days and carry full kite designs', () => {

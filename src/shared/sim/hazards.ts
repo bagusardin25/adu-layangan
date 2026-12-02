@@ -7,12 +7,14 @@ import { clamp, length } from './geometry.ts';
 import { sinA } from './trig.ts';
 import {
   ANG_HALF,
+  HAZARD,
   HAZARD_DAMAGE,
+  PLAYER_ID,
   ROOF_Y,
   SKY_W,
   TICKS_PER_SECOND,
 } from './types.ts';
-import type { HazardKind, HazardSpec, Kite } from './types.ts';
+import type { HazardKind, HazardSpec, Kite, Match } from './types.ts';
 
 /** Ticks before the same kite can be bruised by a hazard again, so one brush never grinds. */
 export const HAZARD_COOLDOWN = 36;
@@ -137,6 +139,25 @@ export const HAZARD_CALL: Record<HazardKind, string> = {
   palm: 'Kelapa!',
   bird: 'Burung!',
 };
+
+/**
+ * The hazard whose brush snapped the player's string, or null when the round ended any other
+ * way (cut by a rival, caught on the roofs, still flying).
+ */
+export function downedBy(
+  match: Pick<Match, 'reason' | 'kites' | 'events'>
+): HazardKind | null {
+  if (match.reason !== 'crashed') return null;
+  if (match.kites[PLAYER_ID]?.hitBy !== HAZARD) return null;
+  for (let i = match.events.length - 1; i >= 0; i--) {
+    const e = match.events[i];
+    if (e.type === 'hazard' && e.victim === PLAYER_ID) return e.kind;
+  }
+  return null;
+}
+
+export const isHazardKind = (value: unknown): value is HazardKind =>
+  value === 'pole' || value === 'palm' || value === 'bird';
 
 /** Used only to keep angle constants consistent with trig.ts. */
 export const HALF_TURN = ANG_HALF;
