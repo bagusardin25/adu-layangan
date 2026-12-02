@@ -16,6 +16,7 @@ import type { Card } from '../../shared/card.ts';
 import { playTaps } from '../../shared/sim/match.ts';
 import type { Taps } from '../../shared/sim/match.ts';
 import { pack } from '../../shared/sim/ghost.ts';
+import { downedBy, isHazardKind } from '../../shared/sim/hazards.ts';
 import { PLAYER_ID } from '../../shared/sim/types.ts';
 import type { EndReason, Match } from '../../shared/sim/types.ts';
 import { capturedIn, saveCaptures } from './collection.ts';
@@ -165,7 +166,8 @@ export async function playRound(
         // A late flight from yesterday after already flying today never resets today's streak.
         streak = before;
       } else {
-        streak = lastDay === day ? before : lastDay === day - 1 ? before + 1 : 1;
+        streak =
+          lastDay === day ? before : lastDay === day - 1 ? before + 1 : 1;
         await store.hSet(walletKey(playerId), {
           lastDay: String(day),
           streak: String(streak),
@@ -248,6 +250,7 @@ export async function playRound(
       names: result.names,
       counted: result.counted,
       kampung: result.kampung,
+      hazard: downedBy(match),
     })
   );
   await store.expire(lastKey(playerId), KEEP_SECONDS);
@@ -273,6 +276,7 @@ export async function lastFlight(
       names?: unknown;
       counted?: unknown;
       kampung?: unknown;
+      hazard?: unknown;
     };
     if (typeof data.day !== 'number' || typeof data.score !== 'number')
       return null;
@@ -288,6 +292,7 @@ export async function lastFlight(
         : [],
       counted: data.counted === true,
       kampung: isKampung(data.kampung) ? data.kampung : null,
+      hazard: isHazardKind(data.hazard) ? data.hazard : null,
     };
   } catch {
     return null;
