@@ -12,6 +12,7 @@ import {
 import type { Taps } from '../../shared/sim/match.ts';
 import { toRadians } from '../../shared/sim/trig.ts';
 import {
+  HAZARD,
   PLAYER_ID,
   ROOF,
   ROOF_DAMAGE,
@@ -335,10 +336,12 @@ export function Arena({
         const lost = e.victim === PLAYER_ID;
         if (e.type === 'crash') {
           if (!lost) continue;
+          // A hazard's own call ("Burung!") was just shown at this spot, so sit above it.
+          const byHazard = victim?.hitBy === HAZARD;
           floaters.push({
             x: e.x,
-            y: e.y - 24,
-            text: 'Nyangkut!',
+            y: e.y - (byHazard ? 48 : 24),
+            text: byHazard ? 'PUTUS!' : 'Nyangkut!',
             born: t,
             tone: 'loss',
           });
