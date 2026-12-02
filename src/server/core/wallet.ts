@@ -321,15 +321,32 @@ export async function buyItem(
   if (claimed === 0)
     return { ok: true, wallet: await loadWallet(store, playerId, day) };
 
-  // Take the coins first, and give them back if that went below zero: two buys at once can
-  // never spend the same coins twice.
-  const left = await store.hIncrBy(walletKey(playerId), 'coins', -item.price);
-  if (left < 0) {
-    await store.hIncrBy(walletKey(playerId), 'coins', item.price);
-    await store.hDel(ownedKey(playerId), [item.id]);
-    return { ok: false, error: 'Not enough coins yet.', status: 400 };
+  // From here on, a failure must release the claim: a claim left behind would make the item
+  // look bought by someone else forever, so it could never be bought again.
+  let charged = false;
+  try {
+    // Take the coins first, and give them back if that went below zero: two buys at once can
+    // never spend the same coins twice.
+    const left = await store.hIncrBy(walletKey(playerId), 'coins', -item.price);
+    charged = true;
+    if (left < 0) {
+      await store.hIncrBy(walletKey(playerId), 'coins', item.price);
+      // Only now are the coins back; if giving them back failed, the catch below tries again.
+      charged = false;
+      await store.hDel(ownedKey(playerId), [item.id]);
+      return { ok: false, error: 'Not enough coins yet.', status: 400 };
+    }
+    await store.hSet(ownedKey(playerId), { [item.id]: String(day) });
+  } catch (error) {
+    // Coins back first, and the claim released even if that fails, so neither step skips the other.
+    try {
+      if (charged)
+        await store.hIncrBy(walletKey(playerId), 'coins', item.price);
+    } finally {
+      await store.hDel(ownedKey(playerId), [item.id]);
+    }
+    throw error;
   }
-  await store.hSet(ownedKey(playerId), { [item.id]: String(day) });
   await keep(store, playerId);
   return { ok: true, wallet: await loadWallet(store, playerId, day) };
 }
