@@ -84,6 +84,8 @@ export function KampungSheet({
   const points = Object.fromEntries(
     view.board.today.map((k) => [k.id, k.points])
   ) as Record<KampungId, number>;
+  const weekScores = view.board.week ?? [];
+  const hasWeek = weekScores.some((k) => k.points > 0);
   const mine = view.kampung ? kampungOf(view.kampung) : null;
   const who = view.name ? `u/${view.name}` : 'you';
 
@@ -110,8 +112,8 @@ export function KampungSheet({
         </header>
 
         <p className="sheet__lead">
-          Every scored flight adds its points to your kampung. The kampung with
-          the most points wins the day.
+          Your scored flights count for your kampung. Highest total wins the
+          day.
         </p>
 
         {view.guest ? (
@@ -145,9 +147,31 @@ export function KampungSheet({
 
         {mine && (
           <p className="sheet__note">
-            You fly for {mine.label}. If you move later, the points you already
-            earned stay behind.
+            Flying for {mine.label}. Switch any time — past points stay put.
           </p>
+        )}
+
+        {hasWeek && (
+          <div className="weekly-kampungs">
+            <p className="contest-list__head">This week’s championship</p>
+            <ol className="kampung-bar" aria-label="Kampung points this week">
+              {weekScores.map((k, i) => (
+                <li
+                  key={k.id}
+                  className="kampung-bar__item"
+                  style={tint(k.id)}
+                  data-mine={k.id === view.kampung || undefined}
+                  data-lead={i === 0 && k.points > 0 ? 'true' : undefined}
+                >
+                  <span className="kampung-dot" aria-hidden="true" />
+                  <span className="kampung-bar__name">
+                    {kampungOf(k.id).short}
+                  </span>
+                  <span className="kampung-bar__points">{k.points}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
         )}
 
         {mine && !view.canFlair && (
@@ -165,9 +189,8 @@ export function KampungSheet({
               </span>
             </p>
             <p className="sheet__note">
-              Wear it as your user flair in r/{context.subredditName}. Everyone
-              sees it next to your name there. You can change it in the
-              subreddit any time.
+              Shows next to your name in r/{context.subredditName}. You can
+              change or clear it any time.
             </p>
             <button
               type="button"

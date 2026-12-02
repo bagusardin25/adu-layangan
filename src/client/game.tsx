@@ -3,7 +3,7 @@ import './styles/base.css';
 import './styles/game.css';
 
 import { navigateTo } from '@devvit/web/client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dayLabel, dayNumber } from '../shared/days.ts';
 import { keepOwned, nameOf } from '../shared/kite.ts';
@@ -19,7 +19,7 @@ import {
 import type { Match, Sky } from '../shared/sim/types.ts';
 import { Arena } from './arena/Arena.tsx';
 import { ghostLook, lookOf, rivalLook, skyLook } from './arena/design.ts';
-import { loadMood, MOODS, saveMood } from './arena/mood.ts';
+import { loadMood, MOODS, moodTripMs, saveMood } from './arena/mood.ts';
 import type { Mood } from './arena/mood.ts';
 import { Coin, Wordmark } from './bits.tsx';
 import { KiteThumb } from './kite-art.tsx';
@@ -31,9 +31,10 @@ import {
   noteShare,
   noteStart,
 } from './lib/journey.ts';
-import { STYLE_NOTE, windLabel } from './lib/labels.ts';
+import { skyBrief, STYLE_NOTE, windLabel } from './lib/labels.ts';
 import { mount } from './lib/mount.tsx';
 import { useReducedMotion } from './lib/prefs.ts';
+import { useCollection } from './lib/collection.ts';
 import { useKampung } from './lib/kampung.ts';
 import type { KampungView } from './lib/kampung.ts';
 import { loggedIn, useProfile } from './lib/profile.ts';
@@ -83,12 +84,32 @@ export function Game() {
   const [phase, setPhase] = useState<Phase>({ name: 'ready' });
   const [best, setBest] = useState(0);
   const [mood, setMood] = useState<Mood>(loadMood);
+  /** Hides the ready UI briefly when switching time of day so the full sky is visible. */
+  const [peeking, setPeeking] = useState(false);
+  const peekTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (peekTimer.current !== null) window.clearTimeout(peekTimer.current);
+    },
+    []
+  );
   const pickMood = (next: Mood) => {
+    const trip = moodTripMs(mood, next);
     setMood(next);
     saveMood(next);
+    if (peekTimer.current !== null) window.clearTimeout(peekTimer.current);
+    setPeeking(true);
+    peekTimer.current = window.setTimeout(
+      () => {
+        setPeeking(false);
+        peekTimer.current = null;
+      },
+      trip > 0 ? trip + 1000 : 1400
+    );
   };
   const { profile, save } = useProfile();
   const { wallet, buy, submitRound, share } = useWallet();
+  const collection = useCollection();
   const kampung = useKampung();
   /** The kampung sheet is open. */
   const [picking, setPicking] = useState(false);
@@ -147,9 +168,15 @@ export function Game() {
     );
 
   const playing = taught ? sky : practice;
+  const sheetOpen = draft !== null || picking || contesting;
 
   return (
-    <main className="game" data-phase={phase.name}>
+    <main
+      className="game"
+      data-phase={phase.name}
+      data-sheet={sheetOpen ? 'open' : undefined}
+      data-peeking={peeking ? 'true' : undefined}
+    >
       {playing && (
         <Arena
           key={`${taught ? 'sky' : 'lesson'}-${round}`}
@@ -158,8 +185,13 @@ export function Game() {
           mood={mood}
           player={player}
           practice={!taught}
-          locked={draft !== null || picking || contesting}
+          locked={sheetOpen}
           onStart={() => {
+            if (peekTimer.current !== null) {
+              window.clearTimeout(peekTimer.current);
+              peekTimer.current = null;
+            }
+            setPeeking(false);
             noteStart();
             if (!taught) noteLesson();
             setPhase({ name: 'flying' });
@@ -182,6 +214,7 @@ export function Game() {
               .then((reply) => {
                 setAnswer(reply);
                 kampung.setBoard(reply.kampungs);
+                collection.addCaptured(reply.captured ?? []);
               })
               .catch(() => setAnswer(null));
             const down = match.reason === 'cut' || match.reason === 'crashed';
@@ -221,6 +254,7 @@ export function Game() {
             fliers={fight?.fliers ?? 0}
             first={round === 0}
             mood={mood}
+            peeking={peeking}
             onMood={pickMood}
             profile={profile}
             wallet={wallet}
@@ -282,6 +316,7 @@ export function Game() {
         <Workshop
           profile={draft}
           wallet={wallet}
+          captured={collection.items}
           canKeep={loggedIn()}
           onChange={setDraft}
           onBuy={buy}
@@ -295,6 +330,7 @@ export function Game() {
           best={best}
           answer={answer}
           guest={!loggedIn()}
+          me={kampung.view.name}
           share={share}
           onAgain={() => {
             setRound((r) => r + 1);
@@ -313,6 +349,7 @@ function Ready({
   fliers,
   first,
   mood,
+  peeking,
   onMood,
   profile,
   wallet,
@@ -328,6 +365,7 @@ function Ready({
   fliers: number;
   first: boolean;
   mood: Mood;
+  peeking: boolean;
   onMood: (mood: Mood) => void;
   profile: Profile;
   wallet: WalletView | null;
@@ -339,12 +377,19 @@ function Ready({
   oldPost: { day: number; today: number; link: string } | null;
 }) {
   const mine = kampung.kampung ? kampungOf(kampung.kampung) : null;
+  const brief = skyBrief(sky);
   return (
-    <div className="overlay overlay--ready">
+    <div
+      className="overlay overlay--ready"
+      data-peeking={peeking ? 'true' : undefined}
+    >
       <div className="ready__head">
         <Wordmark />
         <p className="ready__day">
           Day {day} · {dayLabel(day)} · {windLabel(sky.windX)}
+        </p>
+        <p className="sky-twist">
+          <strong>{brief.title}</strong> · {brief.detail}
         </p>
         {oldPost && (
           <button
@@ -383,8 +428,8 @@ function Ready({
                     {wallet.coins}
                   </span>
                   {wallet.spoolsLeft > 0
-                    ? `${wallet.spoolsLeft} of 3 scored flights left. Your best is kept.`
-                    : 'Scored flights used up. Practice on — it won’t change today’s rank.'}
+                    ? `${wallet.spoolsLeft} of 3 scored flights left (best counts)`
+                    : 'All 3 scored flights used · Practice mode'}
                 </>
               )}
             </p>
@@ -405,7 +450,6 @@ function Ready({
             </button>
           ))}
         </div>
-        <Report day={day} />
       </div>
 
       <div className="how">
@@ -420,6 +464,7 @@ function Ready({
           </p>
         )}
         <p className="how__go">Press and hold to launch</p>
+        <Report day={day} />
       </div>
     </div>
   );
@@ -538,10 +583,10 @@ function Rivals({
 }
 
 const TITLES: Record<NonNullable<Match['reason']>, [string, string]> = {
-  cut: ['Layangan putus bro!', 'Your string was cut.'],
-  crashed: ['Nyangkut mas bro!', 'Your kite caught on the roofs.'],
-  time: ['Still flying!', 'You lasted the whole round.'],
-  cleared: ['Langit bersih GG!', 'You cleared the sky.'],
+  cut: ['Layangan putus bro!', 'String snapped.'],
+  crashed: ['Nyangkut mas bro!', 'Snagged on the roofs.'],
+  time: ['Still flying!', 'Made it to the bell.'],
+  cleared: ['Langit bersih GG!', 'Cleared the whole sky.'],
 };
 
 /** The kite that cut the player's string, if one did. */
@@ -661,8 +706,7 @@ function KampungLine({
   if (!answer.kampung)
     return (
       <p className="earned__note">
-        Pick a kampung before your next flight, and its points count for your
-        side.
+        Pick a kampung so your next flight counts for a side.
       </p>
     );
   const place = kampungOf(answer.kampung);
@@ -748,8 +792,8 @@ function Coach({ flying, onSkip }: { flying: boolean; onSkip: () => void }) {
       </p>
       {!flying && (
         <p className="coach__note">
-          The arrow shows where the nose points. Cut Si Latih, or skip. No
-          clock, and this flight is not scored.
+          Follow the nose arrow and saw through Si Latih’s string. Unscored
+          warm-up.
         </p>
       )}
       {!flying && <p className="coach__go">Press and hold to launch</p>}
@@ -765,7 +809,7 @@ function shareNote(reply: ShareAnswer): string {
   if (reply.posted) return 'Posted under today’s thread.';
   if (reply.error) return reply.error;
   if (reply.canPost)
-    return `This posts as a comment from u/${reply.as} under today’s thread. Anyone can see it.`;
+    return `Posts publicly as u/${reply.as} under today’s thread.`;
   return 'Nothing is posted outside Reddit. Copy the card instead.';
 }
 
@@ -788,6 +832,7 @@ function Result({
   best,
   answer,
   guest,
+  me,
   share,
   onAgain,
 }: {
@@ -796,6 +841,7 @@ function Result({
   best: number;
   answer: RoundAnswer | null | undefined;
   guest: boolean;
+  me: string | null;
   share: (confirm: boolean) => Promise<ShareAnswer>;
   onAgain: () => void;
 }) {
@@ -831,7 +877,16 @@ function Result({
   const [shared, setShared] = useState<ShareAnswer | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [boardTab, setBoardTab] = useState<'today' | 'week'>('today');
   const shownBest = answer?.best ?? best;
+  const hasStandings = Boolean(
+    answer &&
+      (answer.standings.length > 0 || answer.weeklyStandings.length > 0)
+  );
+  const activeBoard =
+    boardTab === 'week'
+      ? (answer?.weeklyStandings ?? [])
+      : (answer?.standings ?? []);
 
   const ask = async (confirm: boolean) => {
     setBusy(true);
@@ -886,6 +941,11 @@ function Result({
         <div className="result__gains">
           <KampungLine answer={answer} guest={guest} />
           <Earned answer={answer} guest={guest} />
+          {answer && answer.captured.length > 0 && (
+            <p className="result__captured">
+              Added to bag: {answer.captured.map((c) => c.name).join(', ')}
+            </p>
+          )}
         </div>
 
         <div className="result__actions">
@@ -933,67 +993,126 @@ function Result({
 
         <details className="result__more">
           <summary>
-            {answer && answer.standings.length > 0
-              ? 'Flight details and today’s standings'
-              : 'Flight details'}
+            {hasStandings ? 'Flight details and standings' : 'Flight details'}
           </summary>
-          <ul className="lines">
-            {cut.map((e) => {
-              const k = e.type === 'cut' ? match.kites[e.victim] : null;
-              if (!k || e.type !== 'cut') return null;
-              return (
-                <li key={`${k.id}-${e.tick}`}>
-                  <span className="lines__kite">
-                    <KiteThumb look={skyLook(k, match.sky)} size={20} />
-                    {k.name}
-                  </span>
-                  <span>+{e.points}</span>
+
+          <div className="details-section">
+            <div className="details-section__head">
+              <p className="result__more-label">This flight</p>
+              <span className="details-section__total">{match.score} pts</span>
+            </div>
+            <ul className="lines">
+              {cut.map((e) => {
+                const k = e.type === 'cut' ? match.kites[e.victim] : null;
+                if (!k || e.type !== 'cut') return null;
+                return (
+                  <li key={`${k.id}-${e.tick}`}>
+                    <span className="lines__kite">
+                      <KiteThumb look={skyLook(k, match.sky)} size={20} />
+                      <span>Cut {k.name}</span>
+                    </span>
+                    <span>+{e.points}</span>
+                  </li>
+                );
+              })}
+              {reason === 'time' && (
+                <li>
+                  <span>Lasted {seconds} s</span>
+                  <span>+{POINTS.survive}</span>
                 </li>
-              );
-            })}
-            {reason === 'time' && (
-              <li>
-                <span>Lasted {seconds} s</span>
-                <span>+{POINTS.survive}</span>
-              </li>
-            )}
-            {reason === 'cleared' && end?.type === 'end' && (
-              <li>
-                <span>Cleared with {secondsLeft} s left</span>
-                <span>+{end.points}</span>
-              </li>
-            )}
-            {(reason === 'cut' || reason === 'crashed') && (
-              <li>
-                <span>Lasted {seconds} s</span>
-                <span>+0</span>
-              </li>
-            )}
-          </ul>
-          {answer && answer.counted && answer.coins.lines.length > 0 && (
-            <p className="earned__lines">
-              Coins:{' '}
-              {answer.coins.lines
-                .map((l) => `${l.label} +${l.coins}`)
-                .join(' · ')}
-            </p>
-          )}
-          {answer && answer.standings.length > 0 && (
-            <p className="result__more-label">Today’s best</p>
-          )}
-          {answer && answer.standings.length > 0 && (
-            <ol className="standings" aria-label="Today's best flights">
-              {answer.standings.map((row) => (
-                <li key={row.rank}>
-                  <span>
-                    {row.rank}. {row.name}
-                  </span>
-                  <span>{row.score}</span>
+              )}
+              {reason === 'cleared' && end?.type === 'end' && (
+                <li>
+                  <span>Cleared with {secondsLeft} s left</span>
+                  <span>+{end.points}</span>
                 </li>
-              ))}
-            </ol>
+              )}
+              {(reason === 'cut' || reason === 'crashed') && (
+                <li>
+                  <span>Lasted {seconds} s</span>
+                  <span>+0</span>
+                </li>
+              )}
+            </ul>
+            {answer && answer.counted && answer.coins.lines.length > 0 && (
+              <div className="coin-chips" aria-label="Coins earned">
+                <span className="coin-chips__head">
+                  <Coin size={13} />
+                  Coins
+                </span>
+                {answer.coins.lines.map((l) => (
+                  <span key={l.label} className="coin-chip">
+                    {l.label} +{l.coins}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {hasStandings ? (
+            <div className="details-section details-section--board">
+              <div className="details-section__head">
+                <p className="result__more-label">Standings</p>
+                <div
+                  className="board-tabs"
+                  role="tablist"
+                  aria-label="Standings period"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    className="board-tabs__btn"
+                    aria-selected={boardTab === 'today'}
+                    onClick={() => setBoardTab('today')}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="board-tabs__btn"
+                    aria-selected={boardTab === 'week'}
+                    onClick={() => setBoardTab('week')}
+                  >
+                    This week
+                  </button>
+                </div>
+              </div>
+              <p className="details-section__sub">
+                {boardTab === 'today'
+                  ? `Day ${day} · Best single flight (your best: ${shownBest})`
+                  : 'Mon–Sun · Sum of daily best flights'}
+              </p>
+              {activeBoard.length === 0 ? (
+                <p className="details-section__empty">No scored flights yet.</p>
+              ) : (
+                <ol
+                  className="standings"
+                  aria-label={
+                    boardTab === 'today'
+                      ? "Today's best flights"
+                      : "This week's top flyers"
+                  }
+                >
+                  {activeBoard.map((row) => {
+                    const isMe = me !== null && row.name === me;
+                    return (
+                      <li key={row.rank} data-mine={isMe || undefined}>
+                        <span className="standings__rank">#{row.rank}</span>
+                        <span className="standings__name">
+                          {row.name}
+                          {isMe && <span className="standings__you">you</span>}
+                        </span>
+                        <span className="standings__score">{row.score}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          ) : (
+            <p className="result__best">Your best today: {shownBest}</p>
           )}
-          <p className="result__best">Your best today: {shownBest}</p>
         </details>
 
         <Report day={day} />

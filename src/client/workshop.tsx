@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { CapturedKite } from '../shared/collection.ts';
 import {
   COLOURS,
   itemOf,
@@ -18,18 +19,19 @@ import {
   TITLES,
 } from '../shared/kite.ts';
 import type { ColourId, ItemId, Option, Profile } from '../shared/kite.ts';
-import { lookOf } from './arena/design.ts';
+import { capturedLook, lookOf } from './arena/design.ts';
 import { Coin } from './bits.tsx';
 import { KitePreview, KiteThumb, PartThumb } from './kite-art.tsx';
 import type { WalletView } from './lib/wallet.ts';
 
 type Part = 'main' | 'trim';
-type Tab = 'kite' | 'colour' | 'extras';
+type Tab = 'kite' | 'colour' | 'extras' | 'bag';
 
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: 'kite', label: 'Kite' },
   { id: 'colour', label: 'Colour' },
   { id: 'extras', label: 'Tail & string' },
+  { id: 'bag', label: 'Bag' },
 ];
 
 /** Steps through a list with arrows, wrapping round at the ends. */
@@ -163,6 +165,7 @@ function Choice({
 export function Workshop({
   profile,
   wallet,
+  captured,
   canKeep,
   onChange,
   onBuy,
@@ -170,6 +173,8 @@ export function Workshop({
 }: {
   profile: Profile;
   wallet: WalletView | null;
+  /** Rival kites cut down by the player in scored flights. */
+  captured: CapturedKite[];
   /** Whether the kite can be kept on the player's Reddit account (they are logged in). */
   canKeep: boolean;
   onChange: (profile: Profile) => void;
@@ -293,7 +298,9 @@ export function Workshop({
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
             >
-              {t.label}
+              {t.id === 'bag' && captured.length > 0
+                ? `${t.label} (${captured.length})`
+                : t.label}
             </button>
           ))}
         </div>
@@ -427,6 +434,38 @@ export function Workshop({
                 </div>
               </div>
             </>
+          )}
+
+          {tab === 'bag' && (
+            <div className="field">
+              <p className="field__label">
+                Captured kites · {captured.length}
+              </p>
+              {captured.length === 0 ? (
+                <p className="bag-empty">
+                  {canKeep
+                    ? 'Cut rival kites in scored flights to keep them in your bag.'
+                    : 'Log in to Reddit and cut rival kites to collect them here.'}
+                </p>
+              ) : (
+                <ul className="bag-grid" aria-label="Captured kites">
+                  {captured.map((item) => (
+                    <li
+                      key={item.id}
+                      className="bag-item"
+                      data-king={item.king || undefined}
+                    >
+                      {item.king && (
+                        <span className="bag-item__king">Raja</span>
+                      )}
+                      <KiteThumb look={capturedLook(item)} size={32} />
+                      <strong className="bag-item__name">{item.name}</strong>
+                      <span className="bag-item__day">Day {item.day}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </div>
 

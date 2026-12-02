@@ -83,9 +83,8 @@ export function ContestSheet({
         </header>
 
         <p className="sheet__lead">
-          The kampung chooses the kite Raja Langit flies. Enter your kite in
-          today’s thread: the one with the most upvotes when the day ends flies
-          as Raja Langit’s kite tomorrow.
+          Most-upvoted kite in today’s thread becomes what Raja Langit flies
+          tomorrow.
         </p>
 
         {view?.flying ? (
@@ -102,8 +101,7 @@ export function ContestSheet({
         ) : (
           view && (
             <p className="sheet__note">
-              Today Raja Langit flies its own colours. Tomorrow it flies yours,
-              if the kampung votes for it.
+              Raja Langit flies its own kite today. Enter yours for tomorrow.
             </p>
           )
         )}
@@ -133,10 +131,9 @@ export function ContestSheet({
               <p className="contest-enter__preview">
                 <KiteThumb look={myLook} size={40} mine />
                 <span>
-                  This posts your kite as a comment from{' '}
-                  <strong>u/{view.name}</strong> in today’s thread, where anyone
-                  can see and upvote it. To enter a different kite, change it in
-                  Customize first.
+                  Posts as a comment from <strong>u/{view.name}</strong> in
+                  today’s thread. Edit it in Customize first if you want a
+                  different look.
                 </span>
               </p>
               <button
@@ -190,8 +187,7 @@ export function ContestSheet({
             )}
             {view.entries.length > 0 && (
               <p className="sheet__note">
-                Voting happens on Reddit: tap a kite to open its comment and
-                upvote it there.
+                Tap any kite to open its comment and upvote it on Reddit.
               </p>
             )}
           </div>
