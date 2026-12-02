@@ -3,6 +3,7 @@
 //
 // Every kite is drawn nose up around (0, 0), about 36 sky units tall.
 
+import type { CapturedKite } from '../../shared/collection.ts';
 import { colourHex } from '../../shared/kite.ts';
 import type {
   KiteDesign,
@@ -57,23 +58,35 @@ export function rivalLook(k: Pick<Kite, 'name' | 'colors'>): Look {
   };
 }
 
-/** A recorded flight's kite: the kampung's chosen kite for the king, its flyer's colours otherwise. */
+/** A recorded flight's kite: the kampung's chosen kite for the king, or its flyer's own kite. */
 export function ghostLook(g: GhostSpec): Look {
-  return g.chosen
-    ? lookOf(g.chosen.design)
-    : rivalLook({ name: g.name, colors: g.colors });
+  if (g.chosen) return lookOf(g.chosen.design);
+  if (g.design) return lookOf(g.design);
+  return rivalLook({ name: g.name, colors: g.colors });
 }
 
-/** A rival in the sky. Raja Langit flies the kite the kampung chose, when there is one. */
+/** A rival in the sky. Raja Langit flies the voted kite, and recorded flyers wear their own design. */
 export function skyLook(
   k: Pick<Kite, 'name' | 'colors' | 'kind'>,
   sky: Sky
 ): Look {
-  const chosen =
-    k.kind === 'king'
-      ? sky.ghosts?.find((g) => g.kind === 'king')?.chosen
-      : undefined;
-  return chosen ? lookOf(chosen.design) : rivalLook(k);
+  if (k.kind === 'king') {
+    const raja = sky.ghosts?.find((g) => g.kind === 'king');
+    if (raja?.chosen) return lookOf(raja.chosen.design);
+    if (raja?.design) return lookOf(raja.design);
+  }
+  if (k.kind === 'ghost') {
+    const ghost = sky.ghosts?.find((g) => g.kind === 'ghost' && g.name === k.name);
+    if (ghost?.design) return lookOf(ghost.design);
+  }
+  return rivalLook(k);
+}
+
+/** How a captured trophy kite looks in the player's bag. */
+export function capturedLook(c: CapturedKite): Look {
+  return c.design
+    ? lookOf(c.design)
+    : rivalLook({ name: c.name, colors: c.colors });
 }
 
 type Shape = {
