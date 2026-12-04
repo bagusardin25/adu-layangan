@@ -508,6 +508,36 @@
   }
 }
 
+/* While today's sky is on its way the line stays: it is the only thing on screen. */
+.hint--wait {
+  animation: none;
+}
+
+/* Today's sky did not arrive: say so in the middle of the screen, and offer to ask again. */
+.overlay--wait {
+  align-content: center;
+}
+
+.sky-wait {
+  pointer-events: auto;
+  display: grid;
+  gap: var(--s-3);
+  justify-items: center;
+  width: min(100%, 20rem);
+  padding: calc(6px + var(--s-4)) var(--s-4) var(--s-4);
+  text-align: center;
+}
+
+.sky-wait__title {
+  font-size: var(--step-2);
+  text-wrap: balance;
+}
+
+.sky-wait__sub {
+  font-size: var(--step--1);
+  color: var(--ink-2);
+}
+
 /* The practice flight. It sits low so Time and String stay readable. */
 .coach {
   position: absolute;
@@ -812,6 +842,27 @@
 
 .workshop__head .coins {
   margin-left: auto;
+}
+
+/* For a logged-out player: one tap opens Reddit's log in. Sized like the buttons beside it. */
+.login {
+  pointer-events: auto;
+  flex: none;
+  min-height: 40px;
+  padding: 0 var(--s-4);
+  font-size: var(--step-0);
+}
+
+/* What logging in brings, with the button at the end of the line. */
+.login-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.login-row > p {
+  text-align: left;
 }
 
 /* Tabs sit on one ruled line; the open tab is underlined with a length of red string. */
@@ -1152,6 +1203,107 @@
 .share__actions .btn {
   min-height: 44px;
   padding: 0 var(--s-4);
+}
+
+/* The question pinned in the day's thread, on the share card: its answers to pick from, then,
+   once the card is posted, how the day's flyers answered. */
+.ask {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+}
+
+.ask__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ask__question {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ask__answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ask__answer {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-weight: 600;
+  font-size: var(--step--1);
+  cursor: pointer;
+}
+
+/* No more specific than the picked state below, so a picked answer stays picked under the
+   pointer, and under a finger, where hover sticks after a tap. */
+.ask__answer:hover {
+  background: var(--stage-2);
+}
+
+.ask__answer[aria-pressed='true'] {
+  border-color: var(--brass);
+  background: var(--brass);
+  color: var(--on-brass);
+}
+
+.ask__answer:disabled {
+  cursor: default;
+}
+
+.poll {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+/* Each answer's row is filled as far as its share of the answers. */
+.poll__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: linear-gradient(
+    to right,
+    var(--stage-4) var(--share, 0%),
+    var(--stage-2) var(--share, 0%)
+  );
+  font-size: var(--step--1);
+}
+
+.poll__row[data-mine] {
+  background: linear-gradient(
+    to right,
+    rgb(194 31 55 / 0.24) var(--share, 0%),
+    var(--stage-2) var(--share, 0%)
+  );
+  box-shadow: inset 0 0 0 1.5px var(--brass);
+  font-weight: 700;
+}
+
+.poll__you {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.poll__percent {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .result__title {
@@ -1624,9 +1776,34 @@
   justify-items: center;
 }
 
+/* The day, its king and its crowd: three short lines read as one block over the sky. */
+.splash__news {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+
+/* On a card as tall as Reddit shows it, these lines lie over the sunset: a tight shadow keeps
+   the letters' edges, and a wide one darkens the sky just behind them. */
 .splash__meta {
   font-size: var(--step--1);
-  color: var(--ink-2);
+  line-height: 1.35;
+  color: var(--ink);
+  text-shadow:
+    0 1px 2px rgb(10 12 30 / 0.9),
+    0 0 12px rgb(10 12 30 / 0.75);
+  text-wrap: balance;
+}
+
+/* A part of a line stays whole; a line too long for the card breaks between two parts. */
+.splash__meta span {
+  white-space: nowrap;
+}
+
+/* The day's sky, in the colour the ready screen names it in. */
+.splash__meta strong {
+  color: var(--brass);
+  font-weight: 700;
 }
 
 /* ───────────────────────────── Kampungs ───────────────────────────── */
@@ -2207,6 +2384,18 @@ button.rival:hover {
   align-self: start;
 }
 
+/* Logged out: the line, and the log in button at the end of the row. */
+.ready__card .purse--guest {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.purse .login {
+  min-height: 36px;
+  padding: 0 var(--s-3);
+  font-size: var(--step--1);
+}
+
 .ready__card > .kampungs,
 .ready__card > .rivals {
   padding-top: var(--s-2);
@@ -2256,6 +2445,45 @@ button.rival:hover {
   }
 }
 
+/* Shorter still (an older or smaller phone): the time of day waits for a taller screen, so the
+   card and the launch line fit without scrolling. */
+@media (max-height: 680px) {
+  .sky-pick {
+    display: none;
+  }
+}
+
+/* The shortest phones. Hold and Release were taught in the first flight and come back as a
+   hint when the round starts, so the foot keeps only the launch line. */
+@media (max-height: 600px) {
+  .overlay--ready {
+    gap: var(--s-2);
+    padding-top: calc(var(--s-3) + env(safe-area-inset-top));
+    padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom));
+  }
+
+  .ready__head .wordmark {
+    font-size: var(--step-2);
+  }
+
+  .ready__head .kite-mark {
+    width: 24px;
+    height: 31px;
+  }
+
+  .ready__card {
+    margin-top: 0;
+  }
+
+  .how__keys {
+    display: none;
+  }
+
+  .how__go {
+    margin-top: 0;
+  }
+}
+
 /* Open in an older day's post: one tap to today's. Cut-edge tab on the sky. */
 .old-post {
   pointer-events: auto;
@@ -2276,4 +2504,40 @@ button.rival:hover {
 
 .old-post:hover {
   border-color: var(--brass);
+}
+
+/* Quiet invite on the result card to subscribe to the subreddit for tomorrow's post. */
+.subscribe-offer {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--stage-2);
+  text-align: center;
+}
+
+.subscribe-offer__copy {
+  font-size: var(--step--1);
+  color: var(--ink-2);
+}
+
+.subscribe-offer__done {
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--ok);
+  text-wrap: balance;
+}
+
+.subscribe-offer__err {
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+
+.subscribe-offer .btn {
+  min-height: 38px;
+  padding: 0 var(--s-4);
+  font-size: var(--step--1);
 }

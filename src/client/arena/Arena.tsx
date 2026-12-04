@@ -79,6 +79,8 @@ export type ArenaProps = {
   practice?: boolean;
   /** Called once, on the first press. */
   onStart?: () => void;
+  /** Called at key moments mid-flight (cuts or passing halfway) for daily journey progress. */
+  onProgress?: (progress: number, action: string) => void;
   /**
    * Called once, a moment after the round is decided, with the taps that reproduce it. If the
    * player's kite went down, the rivals are still flying behind whatever is shown next.
@@ -115,6 +117,7 @@ export function Arena({
   locked = false,
   practice = false,
   onStart,
+  onProgress,
   onEnd,
   onWatchEnd,
 }: ArenaProps) {
@@ -126,10 +129,10 @@ export function Arena({
   const stringBar = useRef<HTMLSpanElement>(null);
   const stringText = useRef<HTMLSpanElement>(null);
   const scoreText = useRef<HTMLSpanElement>(null);
-  const callbacks = useRef({ onStart, onEnd, onWatchEnd });
+  const callbacks = useRef({ onStart, onProgress, onEnd, onWatchEnd });
   const live = useRef({ mood, player, locked, practice });
   useEffect(() => {
-    callbacks.current = { onStart, onEnd, onWatchEnd };
+    callbacks.current = { onStart, onProgress, onEnd, onWatchEnd };
     live.current = { mood, player, locked, practice };
   });
 
@@ -151,6 +154,14 @@ export function Arena({
     let taps: Taps = [];
     let endedAt = 0;
     let reported = false;
+    let halfwaySent = false;
+    const totalRivals = Math.max(1, match.kites.length - 1);
+    let progressSent = 0;
+    /** Reports progress that only ever moves forward, whether a cut or the halfway mark came first. */
+    const reportProgress = (value: number, action: string) => {
+      progressSent = Math.max(progressSent, Math.min(0.95, value));
+      callbacks.current.onProgress?.(progressSent, action);
+    };
     let watching = false;
     let watchOver = false;
     let watchReported = false;
@@ -370,7 +381,26 @@ export function Arena({
         shock(stage, e.x, e.y, t, lost ? RED : GOLD);
         hold(t, lost ? HIT_PAUSE_MS * 1.5 : HIT_PAUSE_MS);
         if (lost) slowUntil = holdUntil + SLOW_MS;
-        if (mode === 'play') sound.playCut(mine);
+        if (mode === 'play') {
+          sound.playCut(mine);
+          if (mine && !live.current.practice && !match.over) {
+            reportProgress(
+              match.cuts / totalRivals,
+              king ? 'cut_king' : 'cut_rival'
+            );
+          }
+        }
+      }
+
+      if (
+        mode === 'play' &&
+        !live.current.practice &&
+        !match.over &&
+        !halfwaySent &&
+        match.tick >= ROUND_TICKS / 2
+      ) {
+        halfwaySent = true;
+        reportProgress(Math.max(0.5, match.cuts / totalRivals), 'halfway');
       }
 
       if (match.over) {

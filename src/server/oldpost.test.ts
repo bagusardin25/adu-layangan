@@ -103,6 +103,13 @@ test('a kite entered from an older post joins today’s contest, in today’s po
   );
   assert.equal(entered.status, 200);
   assert.equal(entered.data.entered, true);
+  // Nothing had posted Day 9 yet, so entering made its post, which opened its pinned thread.
+  // Then come the contest's own comment and the kite under it, all in today's post.
+  assert.deepEqual(
+    t.comments.map((c) => c.as),
+    ['APP', 'APP', 'USER']
+  );
   assert.equal(t.comments[0].parent, 't3_post9');
-  assert.equal(t.comments[1].as, 'USER');
+  assert.equal(t.comments[1].parent, 't3_post9');
+  assert.equal(t.comments[2].parent, t.comments[1].id);
 });

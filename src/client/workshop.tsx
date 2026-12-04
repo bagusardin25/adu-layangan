@@ -20,7 +20,7 @@ import {
 } from '../shared/kite.ts';
 import type { ColourId, ItemId, Option, Profile } from '../shared/kite.ts';
 import { capturedLook, lookOf } from './arena/design.ts';
-import { Coin } from './bits.tsx';
+import { Coin, LogIn } from './bits.tsx';
 import { KitePreview, KiteThumb, PartThumb } from './kite-art.tsx';
 import type { WalletView } from './lib/wallet.ts';
 
@@ -493,13 +493,19 @@ export function Workshop({
                 Buy {trying.price}
               </button>
             )}
+            {!canKeep && <LogIn />}
           </div>
-        ) : (
+        ) : canKeep ? (
           <p className="workshop__note">
-            {canKeep
-              ? 'Earn coins from your first 3 flights each day.'
-              : 'Kept on this device. Log in to Reddit to keep it and earn coins.'}
+            Earn coins from your first 3 flights each day.
           </p>
+        ) : (
+          <div className="login-row">
+            <p className="workshop__note">
+              Kept on this device. Log in to Reddit to keep it and earn coins.
+            </p>
+            <LogIn />
+          </div>
         )}
       </section>
     </div>

@@ -35,9 +35,18 @@ export type ContestView = {
   canEnter: boolean;
 };
 
-/** The entry's comment, posted as the player. Words only describe the kite; no call for votes. */
-export function entryText(day: number, design: KiteDesign): string {
-  return `My kite for Raja Langit on Day ${day + 1}: ${describeKite(design)}`;
+/**
+ * The entry's comment. Posted as the player it reads "My kite"; `by` names the player instead,
+ * for when Reddit posts it from the app's account. Words only describe the kite; no call for
+ * votes.
+ */
+export function entryText(
+  day: number,
+  design: KiteDesign,
+  by?: string
+): string {
+  const whose = by ? `${by}’s kite` : 'My kite';
+  return `${whose} for Raja Langit on Day ${day + 1}: ${describeKite(design)}`;
 }
 
 /** Most votes first; on a tie, whoever entered first. */

@@ -5,7 +5,7 @@
 
 import { Hono } from 'hono';
 import type { TriggerResponse, UiResponse } from '@devvit/web/shared';
-import { flightCard } from '../shared/card.ts';
+import { answeredCard, flightCard, signedCard } from '../shared/card.ts';
 import { dayNumber } from '../shared/days.ts';
 import {
   ensureDailyPost,
@@ -23,6 +23,8 @@ import {
 } from './core/kampung.ts';
 import { isKampung, kampungOf } from '../shared/kampung.ts';
 import { entryText } from '../shared/contest.ts';
+import { dailyQuestion, threadPrompt } from '../shared/thread.ts';
+import { skyForDay } from '../shared/sim/sky.ts';
 import type { ContestView } from '../shared/contest.ts';
 import {
   claimEntry,
@@ -35,11 +37,8 @@ import {
 } from './core/contest.ts';
 import type { Scores } from './core/contest.ts';
 import { loadCollection } from './core/collection.ts';
-import {
-  skyForFight,
-  standingsFor,
-  weeklyStandingsFor,
-} from './core/fight.ts';
+import { loadPoll, noteAnswer } from './core/poll.ts';
+import { skyForFight, standingsFor, weeklyStandingsFor } from './core/fight.ts';
 import {
   buyItem,
   lastFlight,
@@ -70,13 +69,22 @@ export type AppDeps = {
   /**
    * Posts a comment as the app or as the player. Absent in tests and the local preview:
    * sharing then returns the text without posting it.
+   *
+   * `by` is the account the comment really went out from, when that is known. Asking for
+   * `USER` does not settle it: until Reddit approves the app, a player's comment is posted
+   * from the app's account, unless the player owns the app.
    */
   comment?: (args: {
     id: string;
     text: string;
     as: 'APP' | 'USER';
     sticky?: boolean;
-  }) => Promise<{ id: string }>;
+  }) => Promise<{ id: string; by?: string }>;
+  /**
+   * Rewrites a comment the app's account posted. Used to put the player's name on a comment
+   * Reddit posted from the app's account instead of theirs. Absent where there is no Reddit.
+   */
+  editComment?: (args: { id: string; text: string }) => Promise<void>;
   /**
    * Sets a player's user flair in the subreddit. Absent in tests and the local preview, where
    * the game offers no flair.
@@ -88,7 +96,18 @@ export type AppDeps = {
   }) => Promise<void>;
   /** Upvotes on comments, for the kite contest. Absent in tests of other things. */
   commentScores?: Scores;
+  /**
+   * Subscribes the logged-in player to the subreddit. Absent outside Reddit (and in tests of
+   * other things). Only ever called from the player's own tap.
+   */
+  subscribe?: () => Promise<void>;
 };
+
+/** The shortest time between two rewrites of a day's pinned comment with its answers. */
+const POLL_EDIT_SECONDS = 20;
+
+/** Reddit usernames match whatever their capitals. */
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** A link to a comment on Reddit, where it can be read and upvoted. */
 const permalink = (subreddit: string, postId: string, commentId: string) =>
@@ -109,11 +128,18 @@ export function createApp(deps: AppDeps): Hono {
 
   const postToday = async (req: Request) => {
     await settleYesterday(req);
-    return ensureDailyPost(
-      deps.store,
-      dayNumber(deps.now(req)),
-      deps.createPost
-    );
+    const day = dayNumber(deps.now(req));
+    const result = await ensureDailyPost(deps.store, day, deps.createPost);
+    // The day's thread opens with the post, so its question is there before the first flight.
+    // A thread that fails to open never fails the post: the first shared card opens it instead.
+    if (result.created && result.id && deps.comment) {
+      try {
+        await ensureShareThread(day, result.id, deps.comment);
+      } catch (error) {
+        console.warn('Could not open today’s thread', error);
+      }
+    }
+    return result;
   };
 
   const today = (req: Request) => dayNumber(deps.now(req));
@@ -162,7 +188,39 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
-  /** Creates the day's share-thread anchor comment at most once, even under concurrent taps. */
+  /**
+   * Posts a comment for the player and resolves to it, with the text it ended up with. Reddit
+   * picks the account: the player's own once the app is approved, the app's until then. From
+   * the app's account nothing says whose comment it is, so it is rewritten to `named`, which
+   * carries the player's name. The name is escaped for Markdown in the comment only.
+   */
+  const postForPlayer = async (
+    commentFn: NonNullable<AppDeps['comment']>,
+    player: { name: string },
+    parent: string,
+    text: string,
+    named: (name: string) => string
+  ): Promise<{ id: string; by?: string; text: string; signed: boolean }> => {
+    const made = await commentFn({ id: parent, as: 'USER', text });
+    const fromApp = made.by !== undefined && !sameName(made.by, player.name);
+    if (!fromApp || !deps.editComment) return { ...made, text, signed: false };
+    try {
+      await deps.editComment({
+        id: made.id,
+        text: named(player.name.replace(/_/g, '\\_')),
+      });
+      return { ...made, text: named(player.name), signed: true };
+    } catch (error) {
+      // The comment is posted and stays as it is. It only lacks the player's name.
+      console.warn('Could not put the player’s name on', made.id, error);
+      return { ...made, text, signed: false };
+    }
+  };
+
+  /**
+   * Creates the day's pinned thread comment at most once, even under concurrent taps. It asks
+   * the day's question, and the flight cards players share are posted as replies to it.
+   */
   const ensureShareThread = async (
     day: number,
     postId: string,
@@ -180,11 +238,12 @@ export function createApp(deps: AppDeps): Hono {
       return id && id !== 'pending' ? id : null;
     }
     try {
+      const fight = await skyForFight(deps.store, day);
       const anchor = await commentFn({
         id: postId,
         as: 'APP',
         sticky: true,
-        text: 'Reply here with your flight. The card shows your score, who you cut, whether Raja Langit is still up, and which kampung your points went to.',
+        text: threadPrompt(fight.sky, fight.king?.name ?? null),
       });
       await deps.store.hSet('share-threads', { [String(day)]: anchor.id });
       await deps.store.set(`thread:${day}`, anchor.id);
@@ -193,6 +252,27 @@ export function createApp(deps: AppDeps): Hono {
     } catch (error) {
       await deps.store.hDel('share-threads', [String(day)]);
       throw error;
+    }
+  };
+
+  /**
+   * Rewrites a day's pinned comment with the answers given so far. A burst of answers rewrites
+   * it once; the next answer after that brings it up to date. Never fails: the cards are posted.
+   */
+  const showAnswers = async (day: number, threadId: string) => {
+    if (!deps.editComment) return;
+    try {
+      const turn = `thread-edit:${day}`;
+      if ((await deps.store.incrBy(turn, 1)) > 1) return;
+      await deps.store.expire(turn, POLL_EDIT_SECONDS);
+      const fight = await skyForFight(deps.store, day);
+      const poll = await loadPoll(deps.store, day, dailyQuestion(fight.sky));
+      await deps.editComment({
+        id: threadId,
+        text: threadPrompt(fight.sky, fight.king?.name ?? null, poll),
+      });
+    } catch (error) {
+      console.warn('Could not show the answers on the day’s thread', error);
     }
   };
 
@@ -270,7 +350,12 @@ export function createApp(deps: AppDeps): Hono {
    * The score card for the comments. `confirm` posts it, as the player, under the day's
    * thread. Without it, the route only returns the text so the player can read it first,
    * along with the name it would be posted under (`as`) and whether it can be posted here.
+   * Every reply carries the `question` pinned in that day's thread. With `confirm`, `answer`
+   * is one of its answers, or absent; it becomes the first line of the posted card.
    * A flight's card is posted once: a second confirm answers `posted` and posts nothing.
+   * Once posted, `postedBy` is the account the comment really went out from, when known,
+   * `link` is the comment's permalink, so the player can open it in the thread, `answer` is the
+   * answer on it, and `poll` is how the day's flyers have answered so far.
    */
   app.post('/api/share', async (c) => {
     const player = await deps.player(c.req.raw);
@@ -279,21 +364,63 @@ export function createApp(deps: AppDeps): Hono {
     if (!last) return c.json({ error: 'Fly a round first.' }, 400);
     const text = flightCard(last);
     const as = player.name;
+    // The question pinned in the thread of the day the flight was flown, which the card answers.
+    const question = dailyQuestion(skyForDay(last.day));
+    const { confirm, answer } = await body(c.req.raw);
+    // Only one of the question's own answers goes on a card. Nothing a player types is posted.
+    const picked =
+      typeof answer === 'string' && question.answers.includes(answer)
+        ? answer
+        : null;
+    if (answer !== undefined && answer !== null && picked === null)
+      return c.json({ error: 'That answer is not one of today’s.' }, 400);
     const comment = deps.comment;
     // Outside Reddit (the local preview, tests) there is nowhere to post.
-    if (!comment) return c.json({ text, posted: false, canPost: false, as });
+    if (!comment)
+      return c.json({ text, posted: false, canPost: false, as, question });
 
     const shared = sharedKey(player.id);
-    const { confirm } = await body(c.req.raw);
+    /**
+     * The answer for a card that is in the comments: who posted it, when known, the card as it
+     * reads there, with the player's answer and, when the app's account posted it, their name,
+     * and the day's answers so far.
+     */
+    const postedReply = async (state: {
+      by?: string;
+      signed?: string;
+      link?: string;
+      answer?: string;
+    }) => {
+      const card = answeredCard(state.answer, text);
+      // The card is posted whatever happens here, so a poll that cannot be read is left out.
+      const poll = await loadPoll(deps.store, last.day, question).catch(
+        () => null
+      );
+      return {
+        text: state.signed ? signedCard(as, card) : card,
+        posted: true,
+        canPost: true,
+        as,
+        question,
+        ...(state.answer ? { answer: state.answer } : {}),
+        ...(poll ? { poll } : {}),
+        ...(state.by ? { postedBy: state.by } : {}),
+        ...(state.link ? { link: state.link } : {}),
+      };
+    };
     if (confirm !== true) {
-      const posted = (await deps.store.hGet(shared, 'posted')) !== undefined;
-      return c.json({ text, posted, canPost: true, as });
+      const state = await deps.store.hGetAll(shared);
+      return state.posted === undefined
+        ? c.json({ text, posted: false, canPost: true, as, question })
+        : c.json(await postedReply(state));
     }
 
     // Claimed before anything else, so a double tap or two requests at once post one comment.
     if ((await deps.store.hSetNX(shared, 'posted', '1')) === 0)
-      return c.json({ text, posted: true, canPost: true, as });
+      return c.json(await postedReply(await deps.store.hGetAll(shared)));
     await deps.store.expire(shared, KEEP_SECONDS);
+    const outcome: Record<string, string> = {};
+    let thread: string | null;
     try {
       // The card goes under the thread of the day the flight was flown, in that day's post,
       // even when the player opened an older post.
@@ -311,8 +438,8 @@ export function createApp(deps: AppDeps): Hono {
           503
         );
       }
-      const parent = await ensureShareThread(last.day, postId, comment);
-      if (!parent) {
+      thread = await ensureShareThread(last.day, postId, comment);
+      if (!thread) {
         await deps.store.hDel(shared, ['posted']);
         return c.json(
           {
@@ -325,13 +452,32 @@ export function createApp(deps: AppDeps): Hono {
           503
         );
       }
-      await comment({ id: parent, as: 'USER', text });
+      const card = answeredCard(picked, text);
+      const made = await postForPlayer(comment, player, thread, card, (name) =>
+        signedCard(name, card)
+      );
+      outcome.link = permalink(deps.subredditName(c.req.raw), postId, made.id);
+      if (made.by) outcome.by = made.by;
+      if (made.signed) outcome.signed = '1';
+      if (picked) outcome.answer = picked;
     } catch (error) {
       // Nothing was posted for the player, so they can try again.
       await deps.store.hDel(shared, ['posted']);
       throw error;
     }
-    return c.json({ text, posted: true, canPost: true, as });
+    // Kept so the card reads the same, and still links to its comment, when it is opened again.
+    // The comment is already posted, so failing to keep this must not look like a failed post.
+    await deps.store.hSet(shared, outcome).catch(() => undefined);
+    // The answer counts once its card is in the thread, and the pinned comment shows the tally.
+    if (picked) {
+      try {
+        await noteAnswer(deps.store, last.day, player.id, picked);
+        await showAnswers(last.day, thread);
+      } catch (error) {
+        console.warn('Could not count the answer', error);
+      }
+    }
+    return c.json(await postedReply(outcome));
   });
 
   app.post('/api/shop/buy', async (c) => {
@@ -466,11 +612,13 @@ export function createApp(deps: AppDeps): Hono {
           503
         );
       }
-      const posted = await comment({
-        id: parent,
-        as: 'USER',
-        text: entryText(day, profile.design),
-      });
+      const posted = await postForPlayer(
+        comment,
+        player,
+        parent,
+        entryText(day, profile.design),
+        (name) => entryText(day, profile.design, name)
+      );
       await saveEntry(deps.store, day, {
         userId: player.id,
         by: player.name,
@@ -507,6 +655,39 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'Buy it in the shop first.', missing }, 403);
     const profile = await saveProfile(deps.store, player.id, input);
     return c.json({ profile, saved: true });
+  });
+
+  // ───────────── Subscribing to the subreddit ─────────────
+
+  const subKey = (userId: string) => `sub:${userId}`;
+
+  const subscribeView = async (req: Request) => {
+    const player = await deps.player(req);
+    const subscribed = player
+      ? (await deps.store.get(subKey(player.id))) === '1'
+      : false;
+    return {
+      guest: !player,
+      subreddit: deps.subredditName(req),
+      subscribed,
+      canSubscribe: Boolean(player && deps.subscribe),
+    };
+  };
+
+  app.get('/api/subscribe', async (c) =>
+    c.json(await subscribeView(c.req.raw))
+  );
+
+  /** Subscribes the player to the subreddit so new daily posts reach their feed. */
+  app.post('/api/subscribe', async (c) => {
+    const player = await deps.player(c.req.raw);
+    if (!player) return c.json({ error: 'Log in to join the subreddit.' }, 401);
+    if (!deps.subscribe)
+      return c.json({ error: 'Subscribing is only available on Reddit.' }, 400);
+    await deps.subscribe();
+    await deps.store.set(subKey(player.id), '1');
+    await deps.store.expire(subKey(player.id), KEEP_SECONDS);
+    return c.json(await subscribeView(c.req.raw));
   });
 
   // ───────────── The daily post ─────────────

@@ -52,7 +52,10 @@ function setup(extra: Partial<AppDeps> = {}) {
     subredditName: () => 'AduLayangan',
     createPost: async (day) => ({ id: `t3_post${day}` }),
     postId: () => `t3_post${clock.day}`,
-    comment: async ({ id, text, as }) => {
+    comment: async ({ id, text, as, sticky }) => {
+      // The day's pinned thread opens with the post. It is no part of the contest, so it is
+      // kept out of the comments these tests count.
+      if (sticky) return { id: 't1_thread' };
       const posted = { id: `t1_c${comments.length + 1}`, parent: id, text, as };
       comments.push(posted);
       return { id: posted.id };
@@ -125,6 +128,34 @@ test('entering posts the saved kite as the player, under the app’s contest com
   assert.equal(comments[2].parent, comments[0].id);
 });
 
+test('a kite Reddit posts from the app’s account is rewritten to name its maker', async () => {
+  // Before Reddit approves the app, a player's comment goes out from the app's account.
+  const posted: string[] = [];
+  const edits: { id: string; text: string }[] = [];
+  const t = setup({
+    comment: async ({ as, sticky }) => {
+      if (sticky) return { id: 't1_thread', by: 'adu-layangan' };
+      posted.push(as);
+      return { id: `t1_x${posted.length}`, by: 'adu-layangan' };
+    },
+    editComment: async (edit) => {
+      edits.push(edit);
+    },
+  });
+  await t.as('t2_ani', 'ani', KAWUNG);
+  const entered = await t.send<ContestView>('/api/contest/enter', {});
+  assert.equal(entered.status, 200);
+  assert.deepEqual(posted, ['APP', 'USER']);
+  // Only the kite is rewritten: "My kite" would read as the app's own.
+  assert.deepEqual(edits, [
+    {
+      id: 't1_x2',
+      text: 'ani’s kite for Raja Langit on Day 6: Fighter · Kawung · Red and White · Ribbon tail',
+    },
+  ]);
+  assert.equal(entered.data.entries[0].by, 'ani');
+});
+
 test('one kite per player per day', async () => {
   const { as, send, comments } = setup();
   await as('t2_ani', 'ani', KAWUNG);
@@ -154,7 +185,8 @@ test('a comment that fails to post leaves the player free to try again', async (
   let fail = true;
   const posted: string[] = [];
   const t = setup({
-    comment: async ({ as }) => {
+    comment: async ({ as, sticky }) => {
+      if (sticky) return { id: 't1_thread' };
       if (as === 'USER' && fail) {
         fail = false;
         throw new Error('Reddit did not take the comment.');
@@ -334,8 +366,9 @@ test('two concurrent first contest entries never post duplicate APP anchor comme
     subredditName: () => 'AduLayangan',
     createPost: async (day) => ({ id: `t3_post${day}` }),
     postId: () => `t3_post${clock.day}`,
-    comment: async ({ as }) => {
-      if (as === 'APP') appPosts.push('APP');
+    comment: async ({ as, sticky }) => {
+      // The pinned thread that opens with the post is not a contest anchor.
+      if (as === 'APP' && !sticky) appPosts.push('APP');
       await new Promise((r) => setTimeout(r, 15));
       return { id: `t1_${appPosts.length}_${Math.random()}` };
     },
