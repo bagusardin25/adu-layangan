@@ -508,6 +508,36 @@
   }
 }
 
+/* While today's sky is on its way the line stays: it is the only thing on screen. */
+.hint--wait {
+  animation: none;
+}
+
+/* Today's sky did not arrive: say so in the middle of the screen, and offer to ask again. */
+.overlay--wait {
+  align-content: center;
+}
+
+.sky-wait {
+  pointer-events: auto;
+  display: grid;
+  gap: var(--s-3);
+  justify-items: center;
+  width: min(100%, 20rem);
+  padding: calc(6px + var(--s-4)) var(--s-4) var(--s-4);
+  text-align: center;
+}
+
+.sky-wait__title {
+  font-size: var(--step-2);
+  text-wrap: balance;
+}
+
+.sky-wait__sub {
+  font-size: var(--step--1);
+  color: var(--ink-2);
+}
+
 /* The practice flight. It sits low so Time and String stay readable. */
 .coach {
   position: absolute;
@@ -1624,9 +1654,34 @@
   justify-items: center;
 }
 
+/* The day, its king and its crowd: three short lines read as one block over the sky. */
+.splash__news {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+
+/* On a card as tall as Reddit shows it, these lines lie over the sunset: a tight shadow keeps
+   the letters' edges, and a wide one darkens the sky just behind them. */
 .splash__meta {
   font-size: var(--step--1);
-  color: var(--ink-2);
+  line-height: 1.35;
+  color: var(--ink);
+  text-shadow:
+    0 1px 2px rgb(10 12 30 / 0.9),
+    0 0 12px rgb(10 12 30 / 0.75);
+  text-wrap: balance;
+}
+
+/* A part of a line stays whole; a line too long for the card breaks between two parts. */
+.splash__meta span {
+  white-space: nowrap;
+}
+
+/* The day's sky, in the colour the ready screen names it in. */
+.splash__meta strong {
+  color: var(--brass);
+  font-weight: 700;
 }
 
 /* ───────────────────────────── Kampungs ───────────────────────────── */
@@ -2253,6 +2308,45 @@ button.rival:hover {
 
   .how {
     padding: 0 var(--s-4);
+  }
+}
+
+/* Shorter still (an older or smaller phone): the time of day waits for a taller screen, so the
+   card and the launch line fit without scrolling. */
+@media (max-height: 680px) {
+  .sky-pick {
+    display: none;
+  }
+}
+
+/* The shortest phones. Hold and Release were taught in the first flight and come back as a
+   hint when the round starts, so the foot keeps only the launch line. */
+@media (max-height: 600px) {
+  .overlay--ready {
+    gap: var(--s-2);
+    padding-top: calc(var(--s-3) + env(safe-area-inset-top));
+    padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom));
+  }
+
+  .ready__head .wordmark {
+    font-size: var(--step-2);
+  }
+
+  .ready__head .kite-mark {
+    width: 24px;
+    height: 31px;
+  }
+
+  .ready__card {
+    margin-top: 0;
+  }
+
+  .how__keys {
+    display: none;
+  }
+
+  .how__go {
+    margin-top: 0;
   }
 }
 

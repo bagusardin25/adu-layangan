@@ -24,10 +24,12 @@ import { loadMood, MOODS, moodTripMs, saveMood } from './arena/mood.ts';
 import type { Mood } from './arena/mood.ts';
 import { Coin, Wordmark } from './bits.tsx';
 import { KiteThumb } from './kite-art.tsx';
+import { loadFight } from './lib/fight.ts';
 import type { FightView } from './lib/fight.ts';
 import {
   noteEnd,
   noteLesson,
+  noteProgress,
   noteReady,
   noteShare,
   noteStart,
@@ -75,12 +77,18 @@ type Phase =
   | { name: 'over'; match: Match; taps: Taps };
 
 export function Game() {
-  const [day] = useState(() => dayNumber(Date.now()));
+  const [clockDay] = useState(() => dayNumber(Date.now()));
   const practice = useMemo(() => lessonSky(), []);
   /** True once the practice flight has been finished or skipped. */
   const [taught, setTaught] = useState(lessonDone);
   const [fight, setFight] = useState<FightView | null>(null);
+  /** Every try for today's sky failed: the player is offered another. */
+  const [fightFailed, setFightFailed] = useState(false);
+  /** Counts the player's asks for today's sky, so asking again fetches it again. */
+  const [fightTry, setFightTry] = useState(0);
   const sky = fight?.sky ?? null;
+  /** The day of the sky being flown, as the server counts it: a phone's clock can be wrong. */
+  const day = fight?.day ?? clockDay;
   const [round, setRound] = useState(0);
   const [phase, setPhase] = useState<Phase>({ name: 'ready' });
   const [best, setBest] = useState(0);
@@ -119,19 +127,24 @@ export function Game() {
   const [contesting, setContesting] = useState(false);
   useEffect(() => {
     noteReady();
+  }, []);
+  useEffect(() => {
     let current = true;
-    fetch('/api/fight')
-      .then((res) => (res.ok ? (res.json() as Promise<FightView>) : null))
+    loadFight()
       .then((view) => {
-        if (current && view) setFight(view);
+        if (current) setFight(view);
       })
       .catch(() => {
-        // The ready screen stays until the sky arrives.
+        if (current) setFightFailed(true);
       });
     return () => {
       current = false;
     };
-  }, []);
+  }, [fightTry]);
+  const askForFight = () => {
+    setFightFailed(false);
+    setFightTry((n) => n + 1);
+  };
   /** What the server said about the last round: its coins. Undefined while it is counting. */
   const [answer, setAnswer] = useState<RoundAnswer | null | undefined>(
     undefined
@@ -193,10 +206,11 @@ export function Game() {
               peekTimer.current = null;
             }
             setPeeking(false);
-            noteStart();
-            if (!taught) noteLesson();
+            if (taught) noteStart();
+            else noteLesson();
             setPhase({ name: 'flying' });
           }}
+          onProgress={(progress, action) => noteProgress(progress, action)}
           onEnd={(match, taps) => {
             if (!taught) {
               finishLesson();
@@ -277,7 +291,7 @@ export function Game() {
           />
         )}
       {taught && phase.name === 'ready' && !sky && (
-        <p className="hint">Raising today’s sky…</p>
+        <SkyWait failed={fightFailed} onRetry={askForFight} />
       )}
       {!taught && draft === null && (
         <Coach flying={phase.name === 'flying'} onSkip={finishLesson} />
@@ -792,6 +806,33 @@ function Confetti() {
           }
         />
       ))}
+    </div>
+  );
+}
+
+/** While today's sky is on its way; if it never comes, a way to ask for it again. */
+function SkyWait({
+  failed,
+  onRetry,
+}: {
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  if (!failed)
+    return (
+      <p className="hint hint--wait" role="status">
+        Raising today’s sky…
+      </p>
+    );
+  return (
+    <div className="overlay overlay--wait">
+      <section className="paper sky-wait" role="alert">
+        <h1 className="sky-wait__title">Today’s sky didn’t load</h1>
+        <p className="sky-wait__sub">Check your connection, then try again.</p>
+        <button type="button" className="btn btn--primary" onClick={onRetry}>
+          Try again
+        </button>
+      </section>
     </div>
   );
 }

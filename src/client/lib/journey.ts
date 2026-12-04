@@ -13,11 +13,22 @@ export const noteReady = (): void => quiet(telemetry.appReady());
 
 export const noteStart = (): void => quiet(telemetry.startJourney());
 
+export const noteProgress = (progress: number, action?: string): void =>
+  quiet(
+    telemetry.progress({
+      progress: Math.max(0, Math.min(0.95, progress)),
+      ...(action ? { action } : {}),
+    })
+  );
+
 export const noteLesson = (): void =>
   quiet(telemetry.interaction({ action: 'lesson' }));
 
 export const noteShare = (): void =>
   quiet(telemetry.interaction({ action: 'share' }));
+
+export const noteSubscribe = (): void =>
+  quiet(telemetry.interaction({ action: 'subscribe' }));
 
 export const noteEnd = (win: boolean, score: number): void =>
   quiet(telemetry.endJourney({ complete: true, game: { win, score } }));
