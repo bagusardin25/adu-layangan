@@ -246,6 +246,7 @@ export async function playRound(
       reason: result.reason,
       kingCut: result.kingCut,
       rank: result.rank,
+      best: result.best,
       streak: result.streak,
       names: result.names,
       counted: result.counted,
@@ -272,6 +273,7 @@ export async function lastFlight(
       reason?: unknown;
       kingCut?: unknown;
       rank?: unknown;
+      best?: unknown;
       streak?: unknown;
       names?: unknown;
       counted?: unknown;
@@ -286,6 +288,7 @@ export async function lastFlight(
       reason: typeof data.reason === 'string' ? data.reason : null,
       kingCut: data.kingCut === true,
       rank: typeof data.rank === 'number' ? data.rank : null,
+      ...(typeof data.best === 'number' ? { best: data.best } : {}),
       streak: typeof data.streak === 'number' ? data.streak : 0,
       names: Array.isArray(data.names)
         ? data.names.filter((n): n is string => typeof n === 'string')
