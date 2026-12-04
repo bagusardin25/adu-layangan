@@ -54,7 +54,11 @@ const app = createApp({
       runAs: as,
     });
     if (sticky) await comment.distinguish(true);
-    return { id: comment.id };
+    return { id: comment.id, by: comment.authorName };
+  },
+  editComment: async ({ id, text }) => {
+    const comment = await reddit.getCommentById(id as `t1_${string}`);
+    await comment.edit({ text });
   },
   commentScores: async (ids) => {
     const out: Record<string, number | null> = {};

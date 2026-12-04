@@ -7,6 +7,8 @@ import { decide } from '../shared/sim/ai.ts';
 import { createMatch, replay, step } from '../shared/sim/match.ts';
 import type { Taps } from '../shared/sim/match.ts';
 import { PLAYER_ID } from '../shared/sim/types.ts';
+import { skyForDay } from '../shared/sim/sky.ts';
+import { dailyQuestion } from '../shared/thread.ts';
 import { createApp } from './app.ts';
 import { skyForFight } from './core/fight.ts';
 import { createMemoryStore } from './core/memoryStore.ts';
@@ -267,6 +269,7 @@ test('sharing previews the stored flight and does not post without a commenter',
     posted: boolean;
     canPost: boolean;
     as: string;
+    question?: { ask: string };
     error?: string;
   }>('/api/share', { confirm: false });
   assert.equal(preview.status, 200);
@@ -276,6 +279,8 @@ test('sharing previews the stored flight and does not post without a commenter',
   assert.match(preview.data.text, /Adu Layangan · Day 5/);
   assert.match(preview.data.text, new RegExp(String(played.data.score)));
   assert.match(preview.data.text, /Raja Langit/);
+  // The day's question comes with the card even where it cannot be posted, for the copy.
+  assert.equal(preview.data.question?.ask, dailyQuestion(skyForDay(5)).ask);
 
   const confirm = await send<{ text: string; posted: boolean }>('/api/share', {
     confirm: true,
@@ -332,6 +337,8 @@ type ShareReply = {
   posted: boolean;
   canPost: boolean;
   as: string;
+  postedBy?: string;
+  link?: string;
 };
 
 /** The app inside today's Reddit post, posting comments through `comment`. */
@@ -340,17 +347,23 @@ function onReddit(
     id: string;
     text: string;
     as: 'APP' | 'USER';
-  }) => Promise<{ id: string }>
+  }) => Promise<{ id: string; by?: string }>,
+  extra: {
+    /** The player's Reddit username. */
+    name?: string;
+    editComment?: (args: { id: string; text: string }) => Promise<void>;
+  } = {}
 ) {
   const app = createApp({
     store: createMemoryStore(),
     now: () => dayStartMs(5) + 3600 * 1000,
-    player: () => ({ id: 't2_ani', name: 'ani' }),
+    player: () => ({ id: 't2_ani', name: extra.name ?? 'ani' }),
     postDay: () => undefined,
     subredditName: () => 'AduLayangan',
     createPost: async (day) => ({ id: `t3_post${day}` }),
     postId: () => 't3_today',
     comment,
+    ...(extra.editComment ? { editComment: extra.editComment } : {}),
   });
   return async <T>(path: string, body: unknown) => {
     const res = await app.request(path, {
@@ -393,6 +406,133 @@ test('a flight’s card is posted once, and the next flight’s card can be post
   assert.equal(next.data.posted, false);
   await send('/api/share', { confirm: true });
   assert.deepEqual(comments, ['APP', 'USER', 'USER']);
+});
+
+test('a posted card names the account it really went out from', async () => {
+  // Before Reddit approves the app, a player's comment is posted from the app's account.
+  let n = 0;
+  const send = onReddit(async () => ({ id: `t1_${++n}`, by: 'adu-layangan' }));
+  const taps = await fly(5);
+  await send('/api/round', { day: 5, taps });
+
+  const preview = await send<ShareReply>('/api/share', { confirm: false });
+  assert.equal(preview.data.as, 'ani');
+  assert.equal('postedBy' in preview.data, false);
+
+  const posted = await send<ShareReply>('/api/share', { confirm: true });
+  assert.equal(posted.data.posted, true);
+  assert.equal(posted.data.postedBy, 'adu-layangan');
+  // Opening the card again, or confirming twice, still names it.
+  const reopened = await send<ShareReply>('/api/share', { confirm: false });
+  assert.equal(reopened.data.postedBy, 'adu-layangan');
+  const again = await send<ShareReply>('/api/share', { confirm: true });
+  assert.equal(again.data.postedBy, 'adu-layangan');
+
+  // The next flight has a card of its own, which nobody has posted yet.
+  await send('/api/round', { day: 5, taps });
+  const next = await send<ShareReply>('/api/share', { confirm: false });
+  assert.equal(next.data.posted, false);
+  assert.equal('postedBy' in next.data, false);
+});
+
+test('a posted card links to its comment in the day’s thread', async () => {
+  let n = 0;
+  const send = onReddit(async () => ({ id: `t1_${++n}` }));
+  const taps = await fly(5);
+  await send('/api/round', { day: 5, taps });
+
+  const preview = await send<ShareReply>('/api/share', { confirm: false });
+  assert.equal('link' in preview.data, false);
+  // The thread's own comment is t1_1, in the day's post; the player's card is t1_2.
+  const link = 'https://www.reddit.com/r/AduLayangan/comments/post5/comment/2/';
+  const posted = await send<ShareReply>('/api/share', { confirm: true });
+  assert.equal(posted.data.link, link);
+  // Opening the card again, or confirming twice, still links to the same comment.
+  const reopened = await send<ShareReply>('/api/share', { confirm: false });
+  assert.equal(reopened.data.link, link);
+  const again = await send<ShareReply>('/api/share', { confirm: true });
+  assert.equal(again.data.link, link);
+
+  // The next flight's card is not posted yet, so it has no link.
+  await send('/api/round', { day: 5, taps });
+  const next = await send<ShareReply>('/api/share', { confirm: false });
+  assert.equal('link' in next.data, false);
+});
+
+test('a card posted from the player’s own account says so, and an unknown account says nothing', async () => {
+  const own = onReddit(async ({ as }) => ({
+    id: 't1_1',
+    by: as === 'USER' ? 'ani' : 'adu-layangan',
+  }));
+  await own('/api/round', { day: 5, taps: await fly(5) });
+  const mine = await own<ShareReply>('/api/share', { confirm: true });
+  assert.equal(mine.data.postedBy, 'ani');
+
+  const unknown = onReddit(async () => ({ id: 't1_1' }));
+  await unknown('/api/round', { day: 5, taps: await fly(5) });
+  const quiet = await unknown<ShareReply>('/api/share', { confirm: true });
+  assert.equal(quiet.data.posted, true);
+  assert.equal('postedBy' in quiet.data, false);
+});
+
+test('a card Reddit posts from the app’s account is rewritten with the player’s name', async () => {
+  const edits: { id: string; text: string }[] = [];
+  let n = 0;
+  const send = onReddit(async () => ({ id: `t1_${++n}`, by: 'adu-layangan' }), {
+    name: '_ani_',
+    editComment: async (edit) => {
+      edits.push(edit);
+    },
+  });
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  const preview = await send<ShareReply>('/api/share', { confirm: false });
+  const posted = await send<ShareReply>('/api/share', { confirm: true });
+
+  // Only the player's card is rewritten, not the app's own comment that opens the thread.
+  assert.equal(edits.length, 1);
+  assert.equal(edits[0]?.id, 't1_2');
+  // In the comment the name is escaped, so Markdown does not read its underscores as italics.
+  assert.equal(edits[0]?.text, `Flown by \\_ani\\_  \n${preview.data.text}`);
+  // The game shows the card as it reads in the thread, now and when it is opened again.
+  assert.equal(posted.data.text, `Flown by _ani_  \n${preview.data.text}`);
+  const reopened = await send<ShareReply>('/api/share', { confirm: false });
+  assert.equal(reopened.data.text, posted.data.text);
+});
+
+test('a card posted from the player’s own account is left as it is', async () => {
+  const edits: string[] = [];
+  const send = onReddit(
+    async ({ as }) => ({
+      id: 't1_1',
+      by: as === 'USER' ? 'Ani' : 'adu-layangan',
+    }),
+    {
+      editComment: async ({ id }) => {
+        edits.push(id);
+      },
+    }
+  );
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  const preview = await send<ShareReply>('/api/share', { confirm: false });
+  const posted = await send<ShareReply>('/api/share', { confirm: true });
+  assert.deepEqual(edits, []);
+  assert.equal(posted.data.text, preview.data.text);
+});
+
+test('a name that cannot be added still leaves the card posted', async () => {
+  let n = 0;
+  const send = onReddit(async () => ({ id: `t1_${++n}`, by: 'adu-layangan' }), {
+    editComment: async () => {
+      throw new Error('Reddit did not take the edit.');
+    },
+  });
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  const preview = await send<ShareReply>('/api/share', { confirm: false });
+  const posted = await send<ShareReply>('/api/share', { confirm: true });
+  assert.equal(posted.status, 200);
+  assert.equal(posted.data.posted, true);
+  assert.equal(posted.data.postedBy, 'adu-layangan');
+  assert.equal(posted.data.text, preview.data.text);
 });
 
 test('two confirms at once post one comment', async () => {
@@ -578,4 +718,180 @@ test('a short buy whose refund fails once still gives every coin back', async ()
     {},
     'no claim left behind'
   );
+});
+
+type AnswerReply = ShareReply & {
+  question?: { ask: string; answers: string[] };
+  answer?: string;
+  poll?: {
+    answers: { text: string; count: number; percent: number }[];
+    total: number;
+  };
+  error?: string;
+};
+
+/**
+ * Players in today's Reddit post, answering the day's question on the cards they post. `who`
+ * is the player the next request comes from.
+ */
+function answering(options: { failEdit?: boolean } = {}) {
+  const store = createMemoryStore();
+  const comments: { id: string; text: string; as: string }[] = [];
+  const edits: { id: string; text: string }[] = [];
+  const who = { id: 't2_ani', name: 'ani' };
+  const app = createApp({
+    store,
+    now: () => dayStartMs(5) + 3600 * 1000,
+    player: () => ({ ...who }),
+    postDay: () => undefined,
+    subredditName: () => 'AduLayangan',
+    createPost: async (day) => ({ id: `t3_post${day}` }),
+    postId: () => 't3_today',
+    comment: async ({ id, text, as }) => {
+      comments.push({ id, text, as });
+      return { id: `t1_${comments.length}` };
+    },
+    editComment: async (edit) => {
+      if (options.failEdit) throw new Error('Reddit did not take the edit.');
+      edits.push(edit);
+    },
+  });
+  const send = async <T>(path: string, body: unknown) => {
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, data: (await res.json()) as T };
+  };
+  return { store, comments, edits, who, send };
+}
+
+const todaysAnswers = () => dailyQuestion(skyForDay(5)).answers;
+
+test('the preview asks the day’s question, and the answer picked opens the posted card', async () => {
+  const { comments, send } = answering();
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  const preview = await send<AnswerReply>('/api/share', { confirm: false });
+  const question = dailyQuestion(skyForDay(5));
+  assert.deepEqual(preview.data.question, {
+    ask: question.ask,
+    answers: [...question.answers],
+  });
+  // How others answered shows only once the player's own card is posted.
+  assert.equal('poll' in preview.data, false);
+
+  const answer = question.answers[1] ?? '';
+  const posted = await send<AnswerReply>('/api/share', {
+    confirm: true,
+    answer,
+  });
+  assert.equal(posted.status, 200);
+  assert.equal(posted.data.answer, answer);
+  assert.equal(posted.data.text, `${answer}  \n${preview.data.text}`);
+  // The comment in the thread reads the same: the answer, then the card.
+  assert.equal(comments[1]?.as, 'USER');
+  assert.equal(comments[1]?.text, posted.data.text);
+  assert.equal(posted.data.poll?.total, 1);
+  assert.deepEqual(posted.data.poll?.answers[0], {
+    text: answer,
+    count: 1,
+    percent: 100,
+  });
+
+  // Opening the card again shows it as it was posted.
+  const reopened = await send<AnswerReply>('/api/share', { confirm: false });
+  assert.equal(reopened.data.text, posted.data.text);
+  assert.equal(reopened.data.answer, answer);
+  assert.equal(reopened.data.poll?.total, 1);
+});
+
+test('only one of the day’s own answers can go on a card', async () => {
+  const { comments, edits, send } = answering();
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  for (const answer of ['Visit my site', 3, todaysAnswers()[0] + ' and more']) {
+    const refused = await send<AnswerReply>('/api/share', {
+      confirm: true,
+      answer,
+    });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.data.error, 'That answer is not one of today’s.');
+  }
+  assert.deepEqual(comments, []);
+
+  // The card can still be posted without an answer, which leaves the thread's comment alone.
+  const plain = await send<AnswerReply>('/api/share', { confirm: true });
+  assert.equal(plain.data.posted, true);
+  assert.equal('answer' in plain.data, false);
+  assert.equal(plain.data.poll?.total, 0);
+  assert.deepEqual(edits, []);
+});
+
+test('each player counts once a day, with the answer on their latest card', async () => {
+  const { store, who, send } = answering();
+  const taps = await fly(5);
+  const [first = '', second = ''] = todaysAnswers();
+  await send('/api/round', { day: 5, taps });
+  await send('/api/share', { confirm: true, answer: first });
+  await send('/api/round', { day: 5, taps });
+  const changed = await send<AnswerReply>('/api/share', {
+    confirm: true,
+    answer: second,
+  });
+  assert.equal(changed.data.poll?.total, 1);
+  assert.deepEqual(
+    changed.data.poll?.answers.slice(0, 2).map((a) => [a.text, a.count]),
+    [
+      [second, 1],
+      [first, 0],
+    ]
+  );
+
+  // Another flyer's answer counts beside it.
+  who.id = 't2_budi';
+  who.name = 'budi';
+  await send('/api/round', { day: 5, taps });
+  const other = await send<AnswerReply>('/api/share', {
+    confirm: true,
+    answer: first,
+  });
+  assert.equal(other.data.poll?.total, 2);
+  // Like everything else about a player, who answered what is kept 30 days at most.
+  assert.equal(store.expiries.get('poll-votes:5'), KEEP_SECONDS);
+  assert.equal(store.expiries.get('poll:5'), KEEP_SECONDS);
+});
+
+test('the day’s pinned comment shows the answers so far, rewritten once for a burst', async () => {
+  const { edits, who, send } = answering();
+  const [first = '', second = ''] = todaysAnswers();
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  await send('/api/share', { confirm: true, answer: first });
+  // Only the thread's own comment, t1_1, is rewritten: the day, its question, and the tally.
+  assert.equal(edits.length, 1);
+  assert.equal(edits[0]?.id, 't1_1');
+  assert.match(edits[0]?.text ?? '', /^Day 5 · /);
+  assert.ok(edits[0]?.text.includes(dailyQuestion(skyForDay(5)).ask));
+  assert.ok(
+    edits[0]?.text.endsWith(`So far, 1 flyer: ${first} 100% · ${second} 0%.`)
+  );
+
+  // A second answer moments later waits for the next rewrite.
+  who.id = 't2_budi';
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  await send('/api/share', { confirm: true, answer: second });
+  assert.equal(edits.length, 1);
+});
+
+test('a pinned comment that cannot be rewritten still leaves the answered card posted', async () => {
+  const { send } = answering({ failEdit: true });
+  const [first = ''] = todaysAnswers();
+  await send('/api/round', { day: 5, taps: await fly(5) });
+  const posted = await send<AnswerReply>('/api/share', {
+    confirm: true,
+    answer: first,
+  });
+  assert.equal(posted.status, 200);
+  assert.equal(posted.data.posted, true);
+  assert.equal(posted.data.answer, first);
+  assert.equal(posted.data.poll?.total, 1);
 });

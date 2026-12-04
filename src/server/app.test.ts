@@ -5,6 +5,8 @@ import { createApp } from './app.ts';
 import { createMemoryStore } from './core/memoryStore.ts';
 import { ensureDailyPost, KEEP_SECONDS } from './core/posts.ts';
 import { defaultProfile } from '../shared/kite.ts';
+import { skyForDay } from '../shared/sim/sky.ts';
+import { dailyQuestion } from '../shared/thread.ts';
 import type { Profile } from '../shared/kite.ts';
 
 function setup(options: { failPost?: boolean; loggedOut?: boolean } = {}) {
@@ -161,4 +163,81 @@ test('a logged-out visitor can look but not save', async () => {
   const res = await post('/api/profile', mine);
   assert.equal(res.status, 401);
   assert.deepEqual(store.keys(), []);
+});
+
+type Commented = { id: string; text: string; as: string; sticky?: boolean };
+
+/** The app on Reddit on Day 5, with its comments kept. `failThread` fails the first pin. */
+function withComments(options: { failThread?: boolean } = {}) {
+  const comments: Commented[] = [];
+  let fail = options.failThread ?? false;
+  const app = createApp({
+    store: createMemoryStore(),
+    now: () => dayStartMs(5) + 3600 * 1000,
+    player: () => ({ id: 't2_ani', name: 'ani' }),
+    postDay: () => undefined,
+    subredditName: () => 'layangan_dev',
+    createPost: async (day) => ({ id: `t3_post${day}` }),
+    comment: async (args) => {
+      if (args.sticky && fail) {
+        fail = false;
+        throw new Error('Reddit did not take the comment.');
+      }
+      comments.push(args);
+      return { id: `t1_${comments.length}` };
+    },
+  });
+  const post = (path: string, body: unknown = {}) =>
+    app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  return { comments, post };
+}
+
+test('the day’s thread opens with its post: pinned, once, asking that day’s question', async () => {
+  const { comments, post } = withComments();
+  await post('/internal/cron/daily-post');
+  await post('/internal/cron/daily-post');
+  await post('/internal/menu/post-create');
+
+  assert.equal(comments.length, 1);
+  const thread = comments[0];
+  assert.equal(thread?.id, 't3_post5');
+  assert.equal(thread?.as, 'APP');
+  assert.equal(thread?.sticky, true);
+  assert.match(thread?.text ?? '', /^Day 5 · /);
+  assert.ok(thread?.text.includes(dailyQuestion(skyForDay(5)).ask));
+  assert.match(thread?.text ?? '', /has anyone cut Raja Langit .+ yet\?/);
+
+  // The first shared card goes under that thread; it does not open another.
+  await post('/api/round', { day: 5, taps: [] });
+  await post('/api/share', { confirm: true });
+  assert.deepEqual(
+    comments.map((c) => [c.as, c.id]),
+    [
+      ['APP', 't3_post5'],
+      ['USER', 't1_1'],
+    ]
+  );
+});
+
+test('a thread that cannot open never stops the day’s post, and the first shared card opens it', async () => {
+  const { comments, post } = withComments({ failThread: true });
+  const res = await post('/internal/cron/daily-post');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { status: 'ok', created: true });
+  assert.equal(comments.length, 0);
+
+  await post('/api/round', { day: 5, taps: [] });
+  const shared = await post('/api/share', { confirm: true });
+  assert.equal(shared.status, 200);
+  assert.deepEqual(
+    comments.map((c) => [c.as, c.sticky ?? false]),
+    [
+      ['APP', true],
+      ['USER', false],
+    ]
+  );
 });

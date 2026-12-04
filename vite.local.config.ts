@@ -56,10 +56,14 @@ function localServer(): Plugin {
         subredditName: () => 'AduLayangan',
         createPost: async (day) => ({ id: `t3_local${day}_${++posts}` }),
         postId: () => 't3_localpost',
-        // Stands in for Reddit's comments: written to the terminal, posted nowhere.
+        // Stands in for Reddit's comments: written to the terminal, posted nowhere. Like an app
+        // Reddit has not approved yet, every comment comes from the app's account.
         comment: async ({ text, as }) => {
           console.info(`[local] comment as ${as}: ${text}`);
-          return { id: `t1_local${++comments}` };
+          return { id: `t1_local${++comments}`, by: 'adu-layangan' };
+        },
+        editComment: async ({ id, text }) => {
+          console.info(`[local] comment ${id} rewritten: ${text}`);
         },
         // Stands in for the upvotes on those comments.
         commentScores: async (ids) =>
