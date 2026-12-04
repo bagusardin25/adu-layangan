@@ -844,6 +844,27 @@
   margin-left: auto;
 }
 
+/* For a logged-out player: one tap opens Reddit's log in. Sized like the buttons beside it. */
+.login {
+  pointer-events: auto;
+  flex: none;
+  min-height: 40px;
+  padding: 0 var(--s-4);
+  font-size: var(--step-0);
+}
+
+/* What logging in brings, with the button at the end of the line. */
+.login-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.login-row > p {
+  text-align: left;
+}
+
 /* Tabs sit on one ruled line; the open tab is underlined with a length of red string. */
 .tabs {
   display: grid;
@@ -1182,6 +1203,107 @@
 .share__actions .btn {
   min-height: 44px;
   padding: 0 var(--s-4);
+}
+
+/* The question pinned in the day's thread, on the share card: its answers to pick from, then,
+   once the card is posted, how the day's flyers answered. */
+.ask {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+}
+
+.ask__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ask__question {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ask__answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ask__answer {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-weight: 600;
+  font-size: var(--step--1);
+  cursor: pointer;
+}
+
+/* No more specific than the picked state below, so a picked answer stays picked under the
+   pointer, and under a finger, where hover sticks after a tap. */
+.ask__answer:hover {
+  background: var(--stage-2);
+}
+
+.ask__answer[aria-pressed='true'] {
+  border-color: var(--brass);
+  background: var(--brass);
+  color: var(--on-brass);
+}
+
+.ask__answer:disabled {
+  cursor: default;
+}
+
+.poll {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+/* Each answer's row is filled as far as its share of the answers. */
+.poll__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: linear-gradient(
+    to right,
+    var(--stage-4) var(--share, 0%),
+    var(--stage-2) var(--share, 0%)
+  );
+  font-size: var(--step--1);
+}
+
+.poll__row[data-mine] {
+  background: linear-gradient(
+    to right,
+    rgb(194 31 55 / 0.24) var(--share, 0%),
+    var(--stage-2) var(--share, 0%)
+  );
+  box-shadow: inset 0 0 0 1.5px var(--brass);
+  font-weight: 700;
+}
+
+.poll__you {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.poll__percent {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .result__title {
@@ -2260,6 +2382,18 @@ button.rival:hover {
 
 .ready__card .purse .coins {
   align-self: start;
+}
+
+/* Logged out: the line, and the log in button at the end of the row. */
+.ready__card .purse--guest {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.purse .login {
+  min-height: 36px;
+  padding: 0 var(--s-3);
+  font-size: var(--step--1);
 }
 
 .ready__card > .kampungs,

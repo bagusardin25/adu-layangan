@@ -7,6 +7,7 @@ import type { CSSProperties } from 'react';
 import { KAMPUNGS, kampungOf } from '../shared/kampung.ts';
 import type { KampungBoard, KampungId } from '../shared/kampung.ts';
 import type { KampungView } from './lib/kampung.ts';
+import { LogIn } from './bits.tsx';
 
 const tint = (id: KampungId) =>
   ({ '--kampung': kampungOf(id).colour }) as CSSProperties;
@@ -117,7 +118,10 @@ export function KampungSheet({
         </p>
 
         {view.guest ? (
-          <p className="sheet__note">Log in to Reddit to fly for a kampung.</p>
+          <div className="login-row">
+            <p className="sheet__note">Log in to Reddit to fly for a kampung.</p>
+            <LogIn />
+          </div>
         ) : (
           <div className="kampung-picks" role="group" aria-label="Kampungs">
             {KAMPUNGS.map((k) => (

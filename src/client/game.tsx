@@ -3,8 +3,9 @@ import './styles/base.css';
 import './styles/game.css';
 
 import { navigateTo } from '@devvit/web/client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { answeredCard } from '../shared/card.ts';
 import { dayLabel, dayNumber } from '../shared/days.ts';
 import { keepOwned, nameOf } from '../shared/kite.ts';
 import type { Profile } from '../shared/kite.ts';
@@ -18,11 +19,12 @@ import {
   TICKS_PER_SECOND,
 } from '../shared/sim/types.ts';
 import type { EndReason, HazardKind, Match, Sky } from '../shared/sim/types.ts';
+import type { DailyQuestion, Poll } from '../shared/thread.ts';
 import { Arena } from './arena/Arena.tsx';
 import { ghostLook, lookOf, rivalLook, skyLook } from './arena/design.ts';
 import { loadMood, MOODS, moodTripMs, saveMood } from './arena/mood.ts';
 import type { Mood } from './arena/mood.ts';
-import { Coin, Wordmark } from './bits.tsx';
+import { Coin, LogIn, Wordmark } from './bits.tsx';
 import { KiteThumb } from './kite-art.tsx';
 import { loadFight } from './lib/fight.ts';
 import type { FightView } from './lib/fight.ts';
@@ -38,6 +40,7 @@ import { skyBrief, STYLE_NOTE, windLabel } from './lib/labels.ts';
 import { mount } from './lib/mount.tsx';
 import { useReducedMotion } from './lib/prefs.ts';
 import { useCollection } from './lib/collection.ts';
+import { ACTS_AS_PLAYER, sameAccount } from './lib/approval.ts';
 import { useKampung } from './lib/kampung.ts';
 import type { KampungView } from './lib/kampung.ts';
 import { loggedIn, useProfile } from './lib/profile.ts';
@@ -432,23 +435,23 @@ function Ready({
               Customize
             </button>
           </div>
-          {wallet && (
-            <p className="purse">
-              {wallet.guest ? (
-                'Log in to Reddit to earn coins.'
-              ) : (
-                <>
-                  <span className="coins">
-                    <Coin size={15} />
-                    {wallet.coins}
-                  </span>
-                  {wallet.spoolsLeft > 0
-                    ? `${wallet.spoolsLeft} of 3 scored flights left (best counts)`
-                    : 'All 3 scored flights used · Practice mode'}
-                </>
-              )}
-            </p>
-          )}
+          {wallet &&
+            (wallet.guest ? (
+              <p className="purse purse--guest">
+                <span>Log in to Reddit to earn coins.</span>
+                <LogIn />
+              </p>
+            ) : (
+              <p className="purse">
+                <span className="coins">
+                  <Coin size={15} />
+                  {wallet.coins}
+                </span>
+                {wallet.spoolsLeft > 0
+                  ? `${wallet.spoolsLeft} of 3 scored flights left (best counts)`
+                  : 'All 3 scored flights used · Practice mode'}
+              </p>
+            ))}
           <Kampungs view={kampung} fliers={fliers} onPick={onPickKampung} />
           <Rivals sky={sky} king={king} onContest={onContest} />
         </div>
@@ -691,9 +694,12 @@ function Earned({
 }) {
   if (guest)
     return (
-      <p className="earned__note">
-        Log in to Reddit to earn coins and share your flight.
-      </p>
+      <>
+        <p className="earned__note">
+          Log in to Reddit to earn coins and share your flight.
+        </p>
+        <LogIn />
+      </>
     );
   if (answer === undefined)
     return <p className="earned__note">Counting your coins…</p>;
@@ -861,11 +867,95 @@ function Coach({ flying, onSkip }: { flying: boolean; onSkip: () => void }) {
 
 /** What the player reads beside the card before and after posting it. */
 function shareNote(reply: ShareAnswer): string {
-  if (reply.posted) return 'Posted under today’s thread.';
+  if (reply.posted) {
+    const by = reply.postedBy;
+    if (!by) return 'Posted under today’s thread.';
+    return sameAccount(by, reply.as)
+      ? `Posted under today’s thread as u/${by}.`
+      : `Posted under today’s thread from u/${by}. Reddit will post from your account once it approves this game.`;
+  }
   if (reply.error) return reply.error;
   if (reply.canPost)
-    return `Posts publicly as u/${reply.as} under today’s thread.`;
+    return ACTS_AS_PLAYER
+      ? `Posts publicly as u/${reply.as} under today’s thread.`
+      : `Posts publicly under today’s thread as u/${reply.as}. Until Reddit approves this game, it may post from the game’s account instead.`;
   return 'Nothing is posted outside Reddit. Copy the card instead.';
+}
+
+/**
+ * The question pinned in the day's thread, with its answers. The one the player picks opens
+ * their card; picking it again takes it off. Answering is never needed to post.
+ */
+function AnswerPick({
+  question,
+  pick,
+  disabled,
+  onPick,
+}: {
+  question: DailyQuestion;
+  pick: string | null;
+  disabled: boolean;
+  onPick: (answer: string | null) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="ask" role="group" aria-labelledby={id}>
+      <p className="ask__label">Today’s thread asks</p>
+      <p className="ask__question" id={id}>
+        {question.ask}
+      </p>
+      <div className="ask__answers">
+        {question.answers.map((answer) => (
+          <button
+            key={answer}
+            type="button"
+            className="ask__answer"
+            aria-pressed={pick === answer}
+            disabled={disabled}
+            onClick={() => onPick(pick === answer ? null : answer)}
+          >
+            {answer}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** How the day's flyers have answered, shown once the player's card is in the thread. */
+function Answers({
+  question,
+  poll,
+  mine,
+}: {
+  question: DailyQuestion;
+  poll: Poll;
+  mine: string | undefined;
+}) {
+  if (poll.total === 0) return null;
+  const flyers = poll.total === 1 ? '1 flyer' : `${poll.total} flyers`;
+  return (
+    <div className="ask">
+      <p className="ask__label">Today’s thread · {flyers} answered</p>
+      <p className="ask__question">{question.ask}</p>
+      <ul className="poll">
+        {poll.answers.map((a) => (
+          <li
+            key={a.text}
+            className="poll__row"
+            data-mine={a.text === mine ? '' : undefined}
+            style={{ '--share': `${a.percent}%` } as CSSProperties}
+          >
+            <span className="poll__text">
+              {a.text}
+              {a.text === mine && <span className="poll__you"> · you</span>}
+            </span>
+            <span className="poll__percent">{a.percent}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /** A quiet way to reach the subreddit's moderators, on the ready screen and the result card. */
@@ -897,7 +987,7 @@ function Result({
   answer: RoundAnswer | null | undefined;
   guest: boolean;
   me: string | null;
-  share: (confirm: boolean) => Promise<ShareAnswer>;
+  share: (confirm: boolean, answer?: string | null) => Promise<ShareAnswer>;
   onAgain: () => void;
 }) {
   const reason = match.reason ?? 'time';
@@ -907,13 +997,25 @@ function Result({
   );
   const end = match.events.find((e) => e.type === 'end');
   const killer = killerOf(match);
-  const place = answer?.rank
-    ? `Rank ${answer.rank} today`
-    : answer?.counted === false
+  // The day's board keeps each player's best flight, so the rank belongs to that best, which is
+  // not always this flight. A practice flight is never ranked itself.
+  const place =
+    answer?.counted === false
       ? 'Practice flight'
-      : 'Scored flight';
-  /** The rest of where the player stands, as one plain sentence. */
+      : answer?.rank
+        ? `Rank ${answer.rank} today`
+        : 'Scored flight';
+  /** Whose rank it is, when it is not this flight's. */
+  const rankNote = !answer?.rank
+    ? null
+    : !answer.counted
+      ? `rank ${answer.rank} today with your best (${answer.best})`
+      : answer.score < answer.best
+        ? `with your best (${answer.best})`
+        : null;
+  /** The rest of where the player stands, on one line. */
   const standing = [
+    rankNote,
     answer && answer.streak > 1 ? `${answer.streak}-day streak` : null,
     answer?.wallet
       ? answer.wallet.spoolsLeft > 0
@@ -922,7 +1024,7 @@ function Result({
       : null,
   ]
     .filter((s): s is string => s !== null)
-    .join(', ');
+    .join(' · ');
   const seconds = Math.round(match.tick / TICKS_PER_SECOND);
   const secondsLeft = Math.floor((ROUND_TICKS - match.tick) / TICKS_PER_SECOND);
   const still = useReducedMotion();
@@ -932,6 +1034,24 @@ function Result({
   const [shared, setShared] = useState<ShareAnswer | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The answer to the day's question the player picked for their card, if any. */
+  const [pick, setPick] = useState<string | null>(null);
+  /** Where the posted card is in the day's thread. */
+  const postedLink = shared?.posted ? shared.link : undefined;
+  const question = shared?.question;
+  /** The card as it will read, with the picked answer, or as it was posted. */
+  const shownCard =
+    card === null ? null : shared?.posted ? card : answeredCard(pick, card);
+  const shareRef = useRef<HTMLDivElement | null>(null);
+  const shareOpen = card !== null;
+  // On a short phone the opened card, its question and Post comment can sit below the fold.
+  useEffect(() => {
+    if (!shareOpen) return;
+    shareRef.current?.scrollIntoView({
+      block: 'nearest',
+      behavior: still ? 'auto' : 'smooth',
+    });
+  }, [shareOpen, still]);
   const [boardTab, setBoardTab] = useState<'today' | 'week'>('today');
   const shownBest = answer?.best ?? best;
   const hasStandings = Boolean(
@@ -945,7 +1065,7 @@ function Result({
   const ask = async (confirm: boolean) => {
     setBusy(true);
     try {
-      const reply = await share(confirm);
+      const reply = await share(confirm, confirm ? pick : null);
       setCard(reply.text);
       setShared(reply);
       if (confirm && reply.posted) noteShare();
@@ -958,9 +1078,9 @@ function Result({
   };
 
   const copyCard = async () => {
-    if (!card) return;
+    if (!shownCard) return;
     try {
-      await navigator.clipboard.writeText(card);
+      await navigator.clipboard.writeText(shownCard);
       setNote('Copied. Paste it under today’s post.');
     } catch {
       setNote('Select the card and copy it.');
@@ -1019,8 +1139,23 @@ function Result({
         </div>
 
         {!guest && card && (
-          <div className="share">
-            <pre className="share__card">{card}</pre>
+          <div className="share" ref={shareRef}>
+            {question && !shared?.posted && (
+              <AnswerPick
+                question={question}
+                pick={pick}
+                disabled={busy}
+                onPick={setPick}
+              />
+            )}
+            {question && shared?.posted && shared.poll && (
+              <Answers
+                question={question}
+                poll={shared.poll}
+                mine={shared.answer}
+              />
+            )}
+            <pre className="share__card">{shownCard}</pre>
             {note && <p className="share__note">{note}</p>}
             <div className="share__actions">
               {shared?.canPost && !shared.posted && (
@@ -1031,6 +1166,15 @@ function Result({
                   onClick={() => void ask(true)}
                 >
                   Post comment
+                </button>
+              )}
+              {postedLink && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => navigateTo(postedLink)}
+                >
+                  See it in the thread
                 </button>
               )}
               <button

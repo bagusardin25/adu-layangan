@@ -1,3 +1,5 @@
+import { showLoginPrompt } from '@devvit/web/client';
+
 /** The mark: a red-and-white fighter kite. */
 export function KiteMark({ size = 30 }: { size?: number }) {
   return (
@@ -58,5 +60,18 @@ export function Wordmark() {
       <KiteMark />
       Adu Layangan
     </span>
+  );
+}
+
+/** For a logged-out player, beside the line that says what logging in brings. */
+export function LogIn() {
+  return (
+    <button
+      type="button"
+      className="btn login"
+      onClick={() => showLoginPrompt()}
+    >
+      Log in
+    </button>
   );
 }

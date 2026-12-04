@@ -6,6 +6,7 @@ import type { CoinLine } from '../../shared/coins.ts';
 import type { CapturedKite } from '../../shared/collection.ts';
 import type { KampungBoard, KampungId } from '../../shared/kampung.ts';
 import type { Taps } from '../../shared/sim/match.ts';
+import type { DailyQuestion, Poll } from '../../shared/thread.ts';
 
 export type WalletView = {
   /** Logged out: no coins, nothing to buy with. */
@@ -45,8 +46,18 @@ export type ShareAnswer = {
   posted: boolean;
   /** False outside a Reddit post, where there is nowhere to post it. */
   canPost: boolean;
-  /** The Reddit username the comment is posted under. */
+  /** The player's Reddit username, which the comment is meant to be posted under. */
   as: string;
+  /** The account the comment really went out from, once posted and when the server knows. */
+  postedBy?: string;
+  /** The posted comment's permalink, to open it in the thread. */
+  link?: string;
+  /** The question pinned in the thread the card goes under, which the card can answer. */
+  question?: DailyQuestion;
+  /** The answer on the posted card, if it has one. */
+  answer?: string;
+  /** How the day's flyers have answered so far. Only once the card is posted. */
+  poll?: Poll;
   error?: string;
 };
 
@@ -65,7 +76,7 @@ export function useWallet(): {
   wallet: WalletView | null;
   buy: (item: string) => Promise<string | null>;
   submitRound: (day: number, taps: Taps) => Promise<RoundAnswer>;
-  share: (confirm: boolean) => Promise<ShareAnswer>;
+  share: (confirm: boolean, answer?: string | null) => Promise<ShareAnswer>;
 } {
   const [wallet, setWallet] = useState<WalletView | null>(null);
 
@@ -106,9 +117,15 @@ export function useWallet(): {
     []
   );
 
-  const share = useCallback(async (confirm: boolean): Promise<ShareAnswer> => {
-    return post<ShareAnswer>('/api/share', { confirm });
-  }, []);
+  /** Asks for the card, or posts it with `confirm`, opened by `answer` when there is one. */
+  const share = useCallback(
+    async (confirm: boolean, answer?: string | null): Promise<ShareAnswer> =>
+      post<ShareAnswer>(
+        '/api/share',
+        answer ? { confirm, answer } : { confirm }
+      ),
+    []
+  );
 
   return { wallet, buy, submitRound, share };
 }

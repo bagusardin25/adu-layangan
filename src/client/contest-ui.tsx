@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ContestView } from '../shared/contest.ts';
 import { lookOf } from './arena/design.ts';
 import type { Look } from './arena/design.ts';
+import { ACTS_AS_PLAYER } from './lib/approval.ts';
+import { LogIn } from './bits.tsx';
 import { KiteThumb } from './kite-art.tsx';
 
 export function ContestSheet({
@@ -110,7 +112,10 @@ export function ContestSheet({
           {!view ? (
             <p className="sheet__note">Reading today’s kites…</p>
           ) : view.guest ? (
-            <p className="sheet__note">Log in to Reddit to enter your kite.</p>
+            <>
+              <p className="sheet__note">Log in to Reddit to enter your kite.</p>
+              <LogIn />
+            </>
           ) : view.entered ? (
             <>
               <p className="contest-enter__done">
@@ -136,6 +141,12 @@ export function ContestSheet({
                   different look.
                 </span>
               </p>
+              {!ACTS_AS_PLAYER && (
+                <p className="sheet__note">
+                  Until Reddit approves this game, the comment may post from the
+                  game’s account instead.
+                </p>
+              )}
               <button
                 type="button"
                 className="btn btn--primary"
