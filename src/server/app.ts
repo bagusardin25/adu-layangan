@@ -96,6 +96,11 @@ export type AppDeps = {
   }) => Promise<void>;
   /** Upvotes on comments, for the kite contest. Absent in tests of other things. */
   commentScores?: Scores;
+  /**
+   * Subscribes the logged-in player to the subreddit. Absent outside Reddit (and in tests of
+   * other things). Only ever called from the player's own tap.
+   */
+  subscribe?: () => Promise<void>;
 };
 
 /** The shortest time between two rewrites of a day's pinned comment with its answers. */
@@ -650,6 +655,39 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'Buy it in the shop first.', missing }, 403);
     const profile = await saveProfile(deps.store, player.id, input);
     return c.json({ profile, saved: true });
+  });
+
+  // ───────────── Subscribing to the subreddit ─────────────
+
+  const subKey = (userId: string) => `sub:${userId}`;
+
+  const subscribeView = async (req: Request) => {
+    const player = await deps.player(req);
+    const subscribed = player
+      ? (await deps.store.get(subKey(player.id))) === '1'
+      : false;
+    return {
+      guest: !player,
+      subreddit: deps.subredditName(req),
+      subscribed,
+      canSubscribe: Boolean(player && deps.subscribe),
+    };
+  };
+
+  app.get('/api/subscribe', async (c) =>
+    c.json(await subscribeView(c.req.raw))
+  );
+
+  /** Subscribes the player to the subreddit so new daily posts reach their feed. */
+  app.post('/api/subscribe', async (c) => {
+    const player = await deps.player(c.req.raw);
+    if (!player) return c.json({ error: 'Log in to join the subreddit.' }, 401);
+    if (!deps.subscribe)
+      return c.json({ error: 'Subscribing is only available on Reddit.' }, 400);
+    await deps.subscribe();
+    await deps.store.set(subKey(player.id), '1');
+    await deps.store.expire(subKey(player.id), KEEP_SECONDS);
+    return c.json(await subscribeView(c.req.raw));
   });
 
   // ───────────── The daily post ─────────────

@@ -89,6 +89,9 @@ const app = createApp({
       textColor: 'light',
     });
   },
+  subscribe: async () => {
+    await reddit.subscribeToCurrentSubreddit();
+  },
 });
 
 serve({

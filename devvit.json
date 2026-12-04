@@ -3,7 +3,11 @@
   "name": "adu-layangan",
   "permissions": {
     "redis": true,
-    "journeys": true
+    "journeys": true,
+    "reddit": {
+      "enable": true,
+      "asUser": ["SUBMIT_COMMENT", "SUBSCRIBE_TO_SUBREDDIT"]
+    }
   },
   "post": {
     "dir": "dist/client",

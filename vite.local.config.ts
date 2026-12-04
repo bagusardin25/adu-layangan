@@ -72,6 +72,10 @@ function localServer(): Plugin {
         setFlair: async ({ username, text }) => {
           console.info(`[local] flair for u/${username}: ${text}`);
         },
+        // Stands in for subscribing to the subreddit, so the invite can be tried here.
+        subscribe: async () => {
+          console.info('[local] subscribed to r/AduLayangan');
+        },
       });
       const listener = getRequestListener(app.fetch);
       server.middlewares.use((req, res, next) => {
