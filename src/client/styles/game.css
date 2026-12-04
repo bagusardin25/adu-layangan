@@ -2505,3 +2505,39 @@ button.rival:hover {
 .old-post:hover {
   border-color: var(--brass);
 }
+
+/* Quiet invite on the result card to subscribe to the subreddit for tomorrow's post. */
+.subscribe-offer {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--stage-2);
+  text-align: center;
+}
+
+.subscribe-offer__copy {
+  font-size: var(--step--1);
+  color: var(--ink-2);
+}
+
+.subscribe-offer__done {
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--ok);
+  text-wrap: balance;
+}
+
+.subscribe-offer__err {
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+
+.subscribe-offer .btn {
+  min-height: 38px;
+  padding: 0 var(--s-4);
+  font-size: var(--step--1);
+}

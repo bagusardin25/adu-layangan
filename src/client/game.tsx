@@ -45,6 +45,8 @@ import { useKampung } from './lib/kampung.ts';
 import type { KampungView } from './lib/kampung.ts';
 import { loggedIn, useProfile } from './lib/profile.ts';
 import { reportProblem } from './lib/report.ts';
+import { useSubscribe } from './lib/subscribe.ts';
+import type { SubscribeState } from './lib/subscribe.ts';
 import { useWallet } from './lib/wallet.ts';
 import type { RoundAnswer, ShareAnswer, WalletView } from './lib/wallet.ts';
 import { ContestSheet } from './contest-ui.tsx';
@@ -123,6 +125,7 @@ export function Game() {
   const { wallet, buy, submitRound, share } = useWallet();
   const collection = useCollection();
   const kampung = useKampung();
+  const subscription = useSubscribe();
   /** The kampung sheet is open. */
   const [picking, setPicking] = useState(false);
   const contest = useContest();
@@ -350,6 +353,7 @@ export function Game() {
           guest={!loggedIn()}
           me={kampung.view.name}
           share={share}
+          subscription={subscription}
           onAgain={() => {
             setRound((r) => r + 1);
             setPhase({ name: 'ready' });
@@ -979,6 +983,7 @@ function Result({
   guest,
   me,
   share,
+  subscription,
   onAgain,
 }: {
   day: number;
@@ -988,6 +993,7 @@ function Result({
   guest: boolean;
   me: string | null;
   share: (confirm: boolean, answer?: string | null) => Promise<ShareAnswer>;
+  subscription: SubscribeState;
   onAgain: () => void;
 }) {
   const reason = match.reason ?? 'time';
@@ -1312,6 +1318,58 @@ function Result({
             <p className="result__best">Your best today: {shownBest}</p>
           )}
         </details>
+
+        {!guest &&
+          subscription.view.canSubscribe &&
+          (!subscription.view.subscribed || subscription.joinedNow) && (
+            <div className="subscribe-offer">
+              {subscription.joinedNow && ACTS_AS_PLAYER ? (
+                <p className="subscribe-offer__done">
+                  Joined r/{subscription.view.subreddit} · Tomorrow’s sky will
+                  land in your feed.
+                </p>
+              ) : subscription.joinedNow ? (
+                // Reddit gives no way to check a subscription, so before approval the game
+                // says what it did and offers the subreddit's own Join button.
+                <>
+                  <p className="subscribe-offer__copy">
+                    Asked Reddit to add you to r/{subscription.view.subreddit}.
+                    Until Reddit approves this game, that may not go through.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      navigateTo(
+                        `https://www.reddit.com/r/${subscription.view.subreddit}/`
+                      )
+                    }
+                  >
+                    Open r/{subscription.view.subreddit}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="subscribe-offer__copy">
+                    New sky every day at 00:00 UTC.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={subscription.busy}
+                    onClick={() => void subscription.join()}
+                  >
+                    {subscription.busy
+                      ? 'Joining…'
+                      : `Join r/${subscription.view.subreddit}`}
+                  </button>
+                  {subscription.error && (
+                    <p className="subscribe-offer__err">{subscription.error}</p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
         <Report day={day} />
       </section>
